@@ -36,7 +36,7 @@ Point the app at another WordPress site by changing `extra.apiBaseUrl` in `app.j
 
 ## WordPress setup
 
-1. Copy `wp-content/plugins/mediamack-mobile/` from the site repository into the site's `wp-content/plugins/` directory (it is included with this project structure in the site repo).
+1. Copy `wordpress-plugin/mediamack-mobile/` from this repository into the site's `wp-content/plugins/` directory. The same copy is also installed locally at `C:\laragon\www\mediamack\wp-content\plugins\mediamack-mobile\`.
 2. Activate **Mediamack Mobile** in WordPress. Activation creates `wp_mediamack_tokens` and `wp_mediamack_push_tokens`.
 3. In **Settings → General**, enable *Membership → Anyone can register* if you want in-app registration. Otherwise users can still sign in with existing accounts.
 4. Confirm `https://mediamack.gistwheel.com/wp-json/mediamack/v1/config` returns site info.
