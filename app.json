@@ -34,11 +34,13 @@
       "package": "com.gistwheel.mediamack",
       "versionCode": 1,
       "permissions": [
-        "CAMERA",
-        "READ_MEDIA_IMAGES",
-        "POST_NOTIFICATIONS",
-        "REQUEST_INSTALL_PACKAGES",
-        "VIBRATE"
+        "android.permission.CAMERA",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.REQUEST_INSTALL_PACKAGES",
+        "android.permission.VIBRATE",
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
       ],
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
@@ -55,12 +57,16 @@
       "favicon": "./assets/favicon.png"
     },
     "extra": {
-      "router": {},
-      "eas": {
-        "projectId": "00000000-0000-0000-0000-000000000000"
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
       },
       "apiBaseUrl": "https://mediamack.gistwheel.com",
-      "githubRepo": "Ozconsultz/mediamack-mobile"
+      "githubRepo": "Ozconsultz/mediamack-mobile",
+      "eas": {
+        "projectId": "24274216-8260-45fd-9c8c-6ff97891f2a9"
+      }
     }
   }
 }
