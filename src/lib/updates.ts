@@ -53,16 +53,24 @@ export function isNewerVersion(version: string): boolean {
   return Boolean(version) && compareVersions(version, APP_VERSION) > 0;
 }
 
-/** Downloads the signed APK and hands it to Android's package installer. */
-export async function downloadAndInstallApk(
+export interface DownloadedApk {
+  localUri: string;
+  contentUri: string;
+}
+
+/** Downloads the signed APK into the app cache. Does not prompt to install it. */
+export async function downloadApk(
   url: string,
   onProgress?: (fraction: number) => void,
-): Promise<void> {
+): Promise<DownloadedApk> {
   if (Platform.OS !== 'android') throw new Error('APK updates are only available on Android.');
   const cacheDirectory = FileSystem.cacheDirectory;
   if (!cacheDirectory) throw new Error('Storage is unavailable.');
 
   const localUri = `${cacheDirectory}mediamack-update.apk`;
+  const existing = await FileSystem.getInfoAsync(localUri);
+  if (existing.exists) await FileSystem.deleteAsync(localUri, { idempotent: true });
+
   const download = FileSystem.createDownloadResumable(
     url,
     localUri,
@@ -77,9 +85,26 @@ export async function downloadAndInstallApk(
   if (!result || result.status !== 200) throw new Error('The update could not be downloaded.');
 
   const contentUri = await FileSystem.getContentUriAsync(result.uri);
+  return { localUri: result.uri, contentUri };
+}
+
+/**
+ * Hands a downloaded APK to Android's package installer. The final confirmation is
+ * Android-enforced for sideloaded apps and cannot be skipped.
+ */
+export async function installApk(apk: DownloadedApk): Promise<void> {
+  if (Platform.OS !== 'android') throw new Error('APK updates are only available on Android.');
   await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
-    data: contentUri,
+    data: apk.contentUri,
     type: 'application/vnd.android.package-archive',
     flags: 1 | 268435456, // FLAG_GRANT_READ_URI_PERMISSION | FLAG_ACTIVITY_NEW_TASK
   });
+}
+
+export async function downloadAndInstallApk(
+  url: string,
+  onProgress?: (fraction: number) => void,
+): Promise<void> {
+  const apk = await downloadApk(url, onProgress);
+  await installApk(apk);
 }

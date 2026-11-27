@@ -5,6 +5,7 @@ export const STORAGE_KEYS = {
   notifications: 'mediamack.notifications',
   settings: 'mediamack.settings',
   pushToken: 'mediamack.pushToken',
+  updateState: 'mediamack.updateState',
 } as const;
 
 export interface StoredNotification {
@@ -19,11 +20,19 @@ export interface StoredNotification {
 export interface AppSettings {
   biometricLock: boolean;
   notificationsEnabled: boolean;
+  autoUpdateEnabled: boolean;
+}
+
+export interface UpdateState {
+  lastCheckedAt?: string;
+  lastSeenVersion?: string;
+  dismissedVersion?: string;
 }
 
 const DEFAULT_SETTINGS: AppSettings = {
   biometricLock: false,
   notificationsEnabled: true,
+  autoUpdateEnabled: true,
 };
 
 export async function getSettings(): Promise<AppSettings> {
@@ -32,6 +41,15 @@ export async function getSettings(): Promise<AppSettings> {
 
 export async function saveSettings(settings: AppSettings): Promise<void> {
   await AsyncStorage.setItem(STORAGE_KEYS.settings, JSON.stringify(settings));
+}
+
+export async function getUpdateState(): Promise<UpdateState> {
+  return (await readJson<UpdateState>(STORAGE_KEYS.updateState)) ?? {};
+}
+
+export async function saveUpdateState(patch: Partial<UpdateState>): Promise<void> {
+  const current = await getUpdateState();
+  await AsyncStorage.setItem(STORAGE_KEYS.updateState, JSON.stringify({ ...current, ...patch }));
 }
 
 export async function getBookmarks(): Promise<number[]> {

@@ -80,7 +80,7 @@ Download the APK from the GitHub release page and host it on the website (for ex
 
 ## In-app updates
 
-`src/lib/updates.ts` checks `https://api.github.com/repos/Ozconsultz/mediamack-mobile/releases/latest`, compares the tag with the bundled app version, and offers to download and install the signed APK. If an installer prompt is not possible, the user is sent to the release page.
+`src/lib/updates.ts` checks `https://api.github.com/repos/Ozconsultz/mediamack-mobile/releases/latest`, compares the tag with the bundled app version, and downloads the signed APK in the background by default. The user can turn this off in **Settings → Automatic updates**. When a download is ready, the app opens an install prompt; Android requires the final confirmation for sideloaded APKs. If installation is not possible, the user is sent to the release page.
 
 ## Useful commands
 

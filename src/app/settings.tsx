@@ -9,7 +9,7 @@ import { useSettings } from '@/context/SettingsContext';
 import { useServer } from '@/context/ServerContext';
 import { APP_VERSION } from '@/config';
 import { clearNotifications } from '@/lib/storage';
-import { getLatestRelease, isNewerVersion } from '@/lib/updates';
+import { useUpdate } from '@/context/UpdateContext';
 import { spacing, useAppTheme } from '@/theme';
 
 export default function SettingsScreen() {
@@ -17,6 +17,7 @@ export default function SettingsScreen() {
   const theme = useAppTheme();
   const { settings, biometricAvailable, update } = useSettings();
   const { capabilities } = useServer();
+  const { check } = useUpdate();
   const [checking, setChecking] = useState(false);
   const styles = makeStyles(theme);
 
@@ -30,18 +31,15 @@ export default function SettingsScreen() {
 
   const checkUpdates = async () => {
     setChecking(true);
-    const release = await getLatestRelease();
+    const result = await check();
     setChecking(false);
-    if (!release) {
+    if (result === 'offline') {
       Alert.alert('Updates', 'Could not reach GitHub right now.');
-      return;
+    } else if (result === 'up-to-date') {
+      Alert.alert('Up to date', `You are running v${APP_VERSION}, the latest release.`);
+    } else if (result === 'update') {
+      Alert.alert('Update available', 'The install prompt is open.');
     }
-    Alert.alert(
-      isNewerVersion(release.version) ? 'Update available' : 'Up to date',
-      isNewerVersion(release.version)
-        ? `Version ${release.version} is available. Close this screen to see the install prompt, or use Check for updates in your profile.`
-        : `You are running v${APP_VERSION}, the latest release.`,
-    );
   };
 
   return (
@@ -74,6 +72,13 @@ export default function SettingsScreen() {
             value={capabilities.push && settings.notificationsEnabled}
             disabled={!capabilities.push}
             onChange={(value) => void update({ notificationsEnabled: value })}
+          />
+          <SettingRow
+            icon="cloud-download-outline"
+            label="Automatic updates"
+            description="Downloads new APKs in the background; Android still asks you to confirm install"
+            value={settings.autoUpdateEnabled}
+            onChange={(value) => void update({ autoUpdateEnabled: value })}
           />
         </Card>
 

@@ -7,7 +7,7 @@ import { Button, Card } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
 import { useServer } from '@/context/ServerContext';
 import { APP_VERSION, SITE_URL } from '@/config';
-import { getLatestRelease, isNewerVersion } from '@/lib/updates';
+import { useUpdate } from '@/context/UpdateContext';
 import { spacing, useAppTheme } from '@/theme';
 
 export default function ProfileScreen() {
@@ -15,23 +15,21 @@ export default function ProfileScreen() {
   const router = useRouter();
   const { user, signOut } = useAuth();
   const { capabilities } = useServer();
+  const { check } = useUpdate();
   const [checking, setChecking] = useState(false);
   const styles = makeStyles(theme);
 
   const checkUpdates = async () => {
     setChecking(true);
-    const release = await getLatestRelease();
+    const result = await check();
     setChecking(false);
-    if (!release) {
+    if (result === 'offline') {
       Alert.alert('Updates', 'Could not check for updates right now.');
-      return;
+    } else if (result === 'up-to-date') {
+      Alert.alert('You are up to date', `You are running version ${APP_VERSION}.`);
+    } else if (result === 'update') {
+      Alert.alert('Update available', 'The install prompt is open.');
     }
-    Alert.alert(
-      isNewerVersion(release.version) ? 'Update available' : 'You are up to date',
-      isNewerVersion(release.version)
-        ? `Version ${release.version} is available. You are running ${APP_VERSION}. The update prompt will also appear automatically on launch.`
-        : `You are running the latest version (${APP_VERSION}).`,
-    );
   };
 
   return (

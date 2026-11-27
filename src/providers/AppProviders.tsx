@@ -9,6 +9,7 @@ import { StatusBar } from 'expo-status-bar';
 import { AuthProvider } from '@/context/AuthContext';
 import { ServerProvider } from '@/context/ServerContext';
 import { SettingsProvider } from '@/context/SettingsContext';
+import { UpdateProvider } from '@/context/UpdateContext';
 
 const ONE_WEEK = 7 * 24 * 60 * 60 * 1000;
 
@@ -43,8 +44,10 @@ export function AppProviders({ children }: { children: ReactNode }) {
           <ServerProvider>
             <AuthProvider>
               <SettingsProvider>
-                <StatusBar style="auto" />
-                {children}
+                <UpdateProvider>
+                  <StatusBar style="auto" />
+                  {children}
+                </UpdateProvider>
               </SettingsProvider>
             </AuthProvider>
           </ServerProvider>

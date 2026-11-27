@@ -8,6 +8,7 @@ import { getSettings, saveSettings, type AppSettings } from '@/lib/storage';
 
 interface SettingsContextValue {
   settings: AppSettings;
+  ready: boolean;
   biometricAvailable: boolean;
   locked: boolean;
   update: (patch: Partial<AppSettings>) => Promise<void>;
@@ -16,12 +17,17 @@ interface SettingsContextValue {
 }
 
 const SettingsContext = createContext<SettingsContextValue | null>(null);
-const DEFAULTS: AppSettings = { biometricLock: false, notificationsEnabled: true };
+const DEFAULTS: AppSettings = {
+  biometricLock: false,
+  notificationsEnabled: true,
+  autoUpdateEnabled: true,
+};
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const { capabilities } = useServer();
   const [settings, setSettings] = useState<AppSettings>(DEFAULTS);
+  const [ready, setReady] = useState(false);
   const [biometricAvailable, setBiometricAvailable] = useState(false);
   const [locked, setLocked] = useState(false);
 
@@ -29,9 +35,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     let active = true;
     Promise.all([getSettings(), isBiometricAvailable()]).then(([stored, available]) => {
       if (!active) return;
-      setSettings(stored);
+      setSettings({ ...DEFAULTS, ...stored });
       setBiometricAvailable(available);
       setLocked(stored.biometricLock && available);
+      setReady(true);
     });
     return () => {
       active = false;
@@ -72,8 +79,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ settings, biometricAvailable, locked, update, unlock, lock: () => setLocked(true) }),
-    [settings, biometricAvailable, locked, update, unlock],
+    () => ({ settings, ready, biometricAvailable, locked, update, unlock, lock: () => setLocked(true) }),
+    [settings, ready, biometricAvailable, locked, update, unlock],
   );
 
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>;
