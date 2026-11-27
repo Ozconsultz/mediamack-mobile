@@ -7,6 +7,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { AuthProvider } from '@/context/AuthContext';
+import { ServerProvider } from '@/context/ServerContext';
 import { SettingsProvider } from '@/context/SettingsContext';
 
 const ONE_WEEK = 7 * 24 * 60 * 60 * 1000;
@@ -39,12 +40,14 @@ export function AppProviders({ children }: { children: ReactNode }) {
           }}
           onSuccess={() => queryClient.resumePausedMutations()}
         >
-          <AuthProvider>
-            <SettingsProvider>
-              <StatusBar style="auto" />
-              {children}
-            </SettingsProvider>
-          </AuthProvider>
+          <ServerProvider>
+            <AuthProvider>
+              <SettingsProvider>
+                <StatusBar style="auto" />
+                {children}
+              </SettingsProvider>
+            </AuthProvider>
+          </ServerProvider>
         </PersistQueryClientProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

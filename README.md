@@ -1,6 +1,6 @@
 # Mediamack for Android
 
-A React Native (Expo + TypeScript) client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). It provides native screens for the parts people use most, a full-website tab for everything else, and mobile extras: push notifications, offline caching, camera/photo uploads and an optional biometric app lock.
+A React Native (Expo + TypeScript) client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). It provides native screens for the parts people use most, a full-website tab for everything else, and mobile extras: offline caching, bookmarks and an optional biometric app lock. Push notifications, in-app registration and native photo uploads are enabled when the optional companion plugin is active.
 
 The app is built for **direct APK distribution** from the website and third-party stores. Releases are published on GitHub and the app checks the GitHub Releases API for updates at launch.
 
@@ -10,11 +10,12 @@ The app is built for **direct APK distribution** from the website and third-part
 | --- | --- |
 | App | Expo SDK 58, React Native 0.88, Expo Router, TypeScript |
 | Data | WordPress REST API (`/wp-json/wp/v2/*`) + Gistwheel REST API (`/wp-json/gistwheel/v1/*`) |
-| WordPress companion plugin | `wp-content/plugins/mediamack-mobile/` in the site repo |
-| Auth | Opaque bearer tokens (SHA-256 hashed in DB), rotating refresh tokens in Expo SecureStore |
+| WordPress companion plugin | Optional: `wp-content/plugins/mediamack-mobile/` in the site repo |
+| Capability detection | Public `/wp-json/` index (`namespaces`, `authentication.application_passwords`) |
+| Auth | Plugin bearer tokens when active; otherwise WordPress Application Passwords via Basic Auth |
 | Offline | TanStack Query cache persisted with AsyncStorage (7 days) |
-| Push | `expo-notifications` + Expo Push Service, tokens registered by the companion plugin |
-| Media | `expo-image-picker` / `expo-camera` → WordPress media library |
+| Push | `expo-notifications` + Expo Push Service; registration requires the companion plugin |
+| Media | `expo-image-picker` / `expo-camera` → WordPress media library; gated by upload permission |
 | Builds | EAS Build, GitHub Actions, signed APK attached to each GitHub release |
 
 ## Local setup
@@ -36,12 +37,23 @@ Point the app at another WordPress site by changing `extra.apiBaseUrl` in `app.j
 
 ## WordPress setup
 
+The app works without any server-side changes:
+
+- Public posts, categories, search, media and Gistwheel reviews use the existing REST APIs.
+- Bookmarks, offline cache, biometric lock and APK updates are device-side.
+- Sign-in uses WordPress Application Passwords (built into core). Users generate one in their WordPress profile and paste it into the app.
+- Registration, native photo uploads for ordinary users and push notifications are hidden when the site does not support them.
+
+To enable the full experience, install the optional plugin:
+
 1. Copy `wordpress-plugin/mediamack-mobile/` from this repository into the site's `wp-content/plugins/` directory. The same copy is also installed locally at `C:\laragon\www\mediamack\wp-content\plugins\mediamack-mobile\`.
 2. Activate **Mediamack Mobile** in WordPress. Activation creates `wp_mediamack_tokens` and `wp_mediamack_push_tokens`.
-3. In **Settings → General**, enable *Membership → Anyone can register* if you want in-app registration. Otherwise users can still sign in with existing accounts.
+3. In **Settings → General**, enable *Membership → Anyone can register* if you want in-app registration.
 4. Confirm `https://mediamack.gistwheel.com/wp-json/mediamack/v1/config` returns site info.
 
-The plugin:
+The app detects the plugin at launch from the `/wp-json/` index, so installing it later does not require an APK rebuild.
+
+When active, the plugin:
 
 - authenticates bearer tokens on every REST request (`determine_current_user`), so core WordPress and Gistwheel endpoints work with the same token;
 - grants `upload_files` only to token-authenticated app users so reviews can include photos;
@@ -50,7 +62,7 @@ The plugin:
 
 ## Push notification credentials
 
-Expo Push Service requires an EAS project (created by `eas init`). EAS manages Android/FCM credentials for cloud builds. After the first build, verify that push tokens can be created and that publishing a post delivers a notification.
+Push notifications are only registered when the companion plugin is detected. Expo Push Service also requires an EAS project (created by `eas init`), and EAS manages Android/FCM credentials for cloud builds. After enabling the plugin and building with a real EAS project id, verify that publishing a post delivers a notification.
 
 The existing OneSignal web-push plugin on the site is untouched; mobile notifications go through Expo and can be extended to other providers later without changing the app's UI code.
 

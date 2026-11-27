@@ -1,53 +1,120 @@
-import { clearTokens, getAccessToken, saveTokens } from './token';
 import { requestData } from './http';
-import type { AppUser, AuthSession } from './types';
+import {
+  clearTokens,
+  getAccessToken,
+  getAuthMode,
+  getBasicCredentials,
+  saveBasicCredentials,
+  saveTokens,
+  type AuthMode,
+} from './token';
+import type { AppUser } from './types';
 
 const NS = '/mediamack/v1/auth';
 
-export async function login(identifier: string, password: string): Promise<AuthSession> {
-  const session = await requestData<AuthSession>({
+interface WpMe {
+  id: number;
+  name?: string;
+  username?: string;
+  user_login?: string;
+  email?: string;
+  user_email?: string;
+  avatar_urls?: Record<string, string>;
+  roles?: string[];
+  capabilities?: Record<string, boolean>;
+}
+
+export interface RestoredSession {
+  user: AppUser;
+  mode: AuthMode;
+}
+
+/** Plugin sign-in: exchanges username/password for rotating bearer tokens. */
+export async function login(identifier: string, password: string): Promise<AppUser> {
+  const session = await requestData<{ accessToken: string; refreshToken: string; user: AppUser }>({
     path: `${NS}/login`,
     method: 'POST',
     body: { identifier, password },
   });
   await saveTokens(session.accessToken, session.refreshToken);
-  return session;
+  return session.user;
 }
 
+/** Plugin-free sign-in: stores a WordPress Application Password and authenticates with Basic Auth. */
+export async function loginWithAppPassword(username: string, appPassword: string): Promise<AppUser> {
+  await saveBasicCredentials(username, appPassword);
+  try {
+    return await fetchWpMe();
+  } catch (error) {
+    await clearTokens();
+    throw error;
+  }
+}
+
+/** In-app registration only exists when the companion plugin is active. */
 export async function register(input: {
   username: string;
   email: string;
   password: string;
-}): Promise<AuthSession> {
-  const session = await requestData<AuthSession>({
+}): Promise<AppUser> {
+  const session = await requestData<{ accessToken: string; refreshToken: string; user: AppUser }>({
     path: `${NS}/register`,
     method: 'POST',
     body: input,
   });
   await saveTokens(session.accessToken, session.refreshToken);
-  return session;
+  return session.user;
 }
 
 export async function fetchCurrentUser(): Promise<AppUser> {
+  if ((await getAuthMode()) === 'basic') return fetchWpMe();
   return requestData<AppUser>({ path: `${NS}/me`, auth: true });
 }
 
-export async function restoreSession(): Promise<AppUser | null> {
-  const token = await getAccessToken();
-  if (!token) return null;
+/** Reads the signed-in WordPress user through core REST, used for app-password sessions. */
+export async function fetchWpMe(): Promise<AppUser> {
+  const me = await requestData<WpMe>({
+    path: '/wp/v2/users/me',
+    query: { context: 'edit' },
+    auth: true,
+  });
+  const username = me.username ?? me.user_login ?? '';
+  const avatar = me.avatar_urls?.['96'] ?? me.avatar_urls?.['48'] ?? Object.values(me.avatar_urls ?? {})[0];
+
+  return {
+    id: me.id,
+    username,
+    email: me.email ?? me.user_email ?? '',
+    displayName: me.name ?? username,
+    avatar,
+    roles: me.roles,
+    capabilities: me.capabilities,
+  };
+}
+
+export async function restoreSession(): Promise<RestoredSession | null> {
+  const mode = await getAuthMode();
+  const hasCredentials =
+    mode === 'basic' ? Boolean(await getBasicCredentials()) : Boolean(await getAccessToken());
+  if (!hasCredentials) return null;
+
   try {
-    return await fetchCurrentUser();
+    return { user: await fetchCurrentUser(), mode };
   } catch {
     await clearTokens();
     return null;
   }
 }
 
-export async function logout(): Promise<void> {
-  try {
-    await requestData({ path: `${NS}/logout`, method: 'POST', auth: true });
-  } catch {
-    // Logging out locally must always succeed, even when offline.
+/** Revokes plugin tokens when possible; app passwords are cleared locally only. */
+export async function logout(mode?: AuthMode): Promise<void> {
+  const active = mode ?? (await getAuthMode());
+  if (active === 'token') {
+    try {
+      await requestData({ path: `${NS}/logout`, method: 'POST', auth: true });
+    } catch {
+      // Logging out locally must always succeed, even when offline.
+    }
   }
   await clearTokens();
 }

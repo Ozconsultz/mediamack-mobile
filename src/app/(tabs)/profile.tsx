@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { Button, Card } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
-import { APP_VERSION } from '@/config';
+import { useServer } from '@/context/ServerContext';
+import { APP_VERSION, SITE_URL } from '@/config';
 import { getLatestRelease, isNewerVersion } from '@/lib/updates';
 import { spacing, useAppTheme } from '@/theme';
 
@@ -13,6 +14,7 @@ export default function ProfileScreen() {
   const theme = useAppTheme();
   const router = useRouter();
   const { user, signOut } = useAuth();
+  const { capabilities } = useServer();
   const [checking, setChecking] = useState(false);
   const styles = makeStyles(theme);
 
@@ -55,7 +57,15 @@ export default function ProfileScreen() {
             <>
               <Button title="Sign in" onPress={() => router.push('/login')} />
               <View style={styles.gap} />
-              <Button title="Create an account" variant="secondary" onPress={() => router.push('/register')} />
+              <Button
+                title={capabilities.registration ? 'Create an account' : 'Sign up on the website'}
+                variant="secondary"
+                onPress={() =>
+                  capabilities.registration
+                    ? router.push('/register')
+                    : void Linking.openURL(`${SITE_URL}/wp-login.php?action=register`)
+                }
+              />
             </>
           )}
         </Card>

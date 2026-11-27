@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useAuth } from './AuthContext';
+import { useServer } from './ServerContext';
 import { authenticateWithBiometrics, isBiometricAvailable, watchAppBackground } from '@/lib/biometric';
-import { registerForPushNotifications, syncPushToken } from '@/lib/notifications';
+import { registerForPushNotifications, syncPushToken, unregisterPushToken } from '@/lib/notifications';
 import { getSettings, saveSettings, type AppSettings } from '@/lib/storage';
 
 interface SettingsContextValue {
@@ -19,6 +20,7 @@ const DEFAULTS: AppSettings = { biometricLock: false, notificationsEnabled: true
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
+  const { capabilities } = useServer();
   const [settings, setSettings] = useState<AppSettings>(DEFAULTS);
   const [biometricAvailable, setBiometricAvailable] = useState(false);
   const [locked, setLocked] = useState(false);
@@ -42,11 +44,16 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   }, [settings.biometricLock, biometricAvailable]);
 
   useEffect(() => {
-    if (!user || !settings.notificationsEnabled) return;
+    if (!user || !settings.notificationsEnabled || !capabilities.push) return;
     registerForPushNotifications()
       .then((token) => (token ? syncPushToken(token) : undefined))
       .catch(() => undefined);
-  }, [user?.id, settings.notificationsEnabled]);
+  }, [user?.id, settings.notificationsEnabled, capabilities.push]);
+
+  useEffect(() => {
+    if (!user || settings.notificationsEnabled || !capabilities.push) return;
+    void unregisterPushToken().catch(() => undefined);
+  }, [user?.id, settings.notificationsEnabled, capabilities.push]);
 
   const update = useCallback(async (patch: Partial<AppSettings>) => {
     const next = { ...settings, ...patch };

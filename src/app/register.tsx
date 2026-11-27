@@ -1,17 +1,20 @@
 import { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
+import { Alert, Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { Button } from '@/components/ui';
+import { Button, Card } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
+import { useServer } from '@/context/ServerContext';
+import { SITE_URL } from '@/config';
 import { ApiError } from '@/lib/http';
 import { spacing, useAppTheme } from '@/theme';
 
 export default function RegisterScreen() {
   const router = useRouter();
   const { signUp } = useAuth();
+  const { capabilities, loading: detecting } = useServer();
   const theme = useAppTheme();
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
@@ -29,11 +32,41 @@ export default function RegisterScreen() {
       await signUp({ username: username.trim(), email: email.trim(), password });
       router.replace('/(tabs)/profile');
     } catch (error) {
-      Alert.alert('Registration failed', error instanceof ApiError ? error.message : 'Please try again.');
+      Alert.alert('Registration failed', error instanceof ApiError || error instanceof Error ? error.message : 'Please try again.');
     } finally {
       setBusy(false);
     }
   };
+
+  if (detecting) {
+    return (
+      <SafeAreaView style={styles.safe}>
+        <Text style={styles.centered}>Checking site features…</Text>
+      </SafeAreaView>
+    );
+  }
+
+  if (!capabilities.registration) {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top']}>
+        <ScrollView contentContainerStyle={styles.content}>
+          <Pressable onPress={() => router.back()} style={styles.back}>
+            <Ionicons name="arrow-back" size={24} color={theme.text} />
+          </Pressable>
+          <Card>
+            <Text style={styles.title}>Sign up on the website</Text>
+            <Text style={styles.subtitle}>
+              In-app registration needs the optional mobile plugin, which is not active right now.
+              Create your account on the website, then sign in here with a WordPress application password.
+            </Text>
+            <Button title="Open sign-up page" onPress={() => void Linking.openURL(`${SITE_URL}/wp-login.php?action=register`)} />
+            <View style={styles.gap} />
+            <Button title="Back to sign in" variant="secondary" onPress={() => router.replace('/login')} />
+          </Card>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -64,12 +97,14 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: theme.background },
     content: { paddingHorizontal: spacing.md, paddingBottom: spacing.xl },
+    centered: { color: theme.textMuted, textAlign: 'center', marginTop: spacing.xxl },
     back: { paddingVertical: spacing.md, alignSelf: 'flex-start' },
     title: { color: theme.text, fontSize: 28, fontWeight: '800', marginTop: spacing.md },
-    subtitle: { color: theme.textMuted, fontSize: 14, marginTop: spacing.sm, marginBottom: spacing.xl },
+    subtitle: { color: theme.textMuted, fontSize: 14, marginTop: spacing.sm, marginBottom: spacing.xl, lineHeight: 20 },
     label: { color: theme.text, fontWeight: '700', fontSize: 13, marginBottom: spacing.sm, marginTop: spacing.md },
     input: { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border, borderRadius: 12, paddingHorizontal: spacing.md, minHeight: 48, color: theme.text },
     link: { alignSelf: 'center', padding: spacing.lg },
     linkText: { color: theme.primary, fontWeight: '700' },
+    gap: { height: spacing.sm },
   });
 }

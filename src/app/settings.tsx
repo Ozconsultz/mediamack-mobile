@@ -6,6 +6,7 @@ import { Pressable } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Button, Card } from '@/components/ui';
 import { useSettings } from '@/context/SettingsContext';
+import { useServer } from '@/context/ServerContext';
 import { APP_VERSION } from '@/config';
 import { clearNotifications } from '@/lib/storage';
 import { getLatestRelease, isNewerVersion } from '@/lib/updates';
@@ -15,6 +16,7 @@ export default function SettingsScreen() {
   const router = useRouter();
   const theme = useAppTheme();
   const { settings, biometricAvailable, update } = useSettings();
+  const { capabilities } = useServer();
   const [checking, setChecking] = useState(false);
   const styles = makeStyles(theme);
 
@@ -64,8 +66,13 @@ export default function SettingsScreen() {
           <SettingRow
             icon="notifications-outline"
             label="Push notifications"
-            description="New articles and community activity"
-            value={settings.notificationsEnabled}
+            description={
+              capabilities.push
+                ? 'New articles and community activity'
+                : 'Requires the optional mobile plugin on the website'
+            }
+            value={capabilities.push && settings.notificationsEnabled}
+            disabled={!capabilities.push}
             onChange={(value) => void update({ notificationsEnabled: value })}
           />
         </Card>

@@ -7,6 +7,8 @@ import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Button, Card } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
+import { useServer } from '@/context/ServerContext';
+import { SITE_URL } from '@/config';
 import { createReview } from '@/lib/gistwheel';
 import { ApiError } from '@/lib/http';
 import { pickPhotos, takePhoto, uploadPhoto, type PickedPhoto } from '@/lib/upload';
@@ -15,10 +17,13 @@ import { spacing, useAppTheme } from '@/theme';
 export default function NewReviewScreen() {
   const params = useLocalSearchParams<{ postId?: string; postTitle?: string }>();
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, mode } = useAuth();
+  const { capabilities } = useServer();
   const theme = useAppTheme();
   const postId = Number(params.postId ?? 0);
   const styles = makeStyles(theme);
+  const canUpload =
+    (mode === 'token' && capabilities.pluginUploads) || Boolean(user?.capabilities?.upload_files);
 
   const [rating, setRating] = useState(0);
   const [title, setTitle] = useState('');
@@ -127,18 +132,33 @@ export default function NewReviewScreen() {
         <TextInput value={cons} onChangeText={setCons} style={styles.input} multiline placeholder="Short battery life" placeholderTextColor={theme.textMuted} />
 
         <Text style={styles.label}>Photos</Text>
-        <View style={styles.photoActions}>
-          <Button title="Choose photos" variant="secondary" onPress={() => void pickPhotos().then(addPhotos)} />
-          <Button title="Take photo" variant="secondary" onPress={() => void takePhoto().then((photo) => addPhotos(photo ? [photo] : []))} />
-        </View>
-        {uploading ? <Text style={styles.muted}>Uploading photos…</Text> : null}
-        {thumbnails.length > 0 ? (
-          <View style={styles.thumbs}>
-            {thumbnails.map((uri, index) => (
-              <Image key={`${uri}-${index}`} source={uri} style={styles.thumb} contentFit="cover" />
-            ))}
+        {canUpload ? (
+          <>
+            <View style={styles.photoActions}>
+              <Button title="Choose photos" variant="secondary" onPress={() => void pickPhotos().then(addPhotos)} />
+              <Button title="Take photo" variant="secondary" onPress={() => void takePhoto().then((photo) => addPhotos(photo ? [photo] : []))} />
+            </View>
+            {uploading ? <Text style={styles.muted}>Uploading photos…</Text> : null}
+            {thumbnails.length > 0 ? (
+              <View style={styles.thumbs}>
+                {thumbnails.map((uri, index) => (
+                  <Image key={`${uri}-${index}`} source={uri} style={styles.thumb} contentFit="cover" />
+                ))}
+              </View>
+            ) : null}
+          </>
+        ) : (
+          <View style={styles.note}>
+            <Ionicons name="information-circle-outline" size={18} color={theme.primary} />
+            <Text style={styles.muted}>
+              Photo uploads need the mobile plugin or a WordPress account with upload permissions.
+              You can still submit a text review.
+            </Text>
+            <Pressable onPress={() => router.push({ pathname: '/web', params: { url: SITE_URL } })}>
+              <Text style={styles.linkText}>Add photos on the website instead</Text>
+            </Pressable>
           </View>
-        ) : null}
+        )}
 
         <Button title="Submit review" onPress={submit} loading={busy} />
       </ScrollView>
@@ -162,5 +182,7 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
     thumbs: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.md },
     thumb: { width: 72, height: 72, borderRadius: 10, backgroundColor: theme.surfaceAlt },
     muted: { color: theme.textMuted, fontSize: 13, marginTop: spacing.sm },
+    note: { gap: spacing.sm, backgroundColor: theme.surfaceAlt, borderRadius: 12, padding: spacing.md, marginTop: spacing.sm },
+    linkText: { color: theme.primary, fontWeight: '700', fontSize: 13 },
   });
 }

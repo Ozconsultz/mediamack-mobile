@@ -145,6 +145,8 @@ export interface AppUser {
   displayName: string;
   avatar?: string;
   roles?: string[];
+  /** Raw WordPress capabilities, populated for Application Password sessions. */
+  capabilities?: Record<string, boolean>;
 }
 
 export interface AuthSession {

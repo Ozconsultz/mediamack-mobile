@@ -1,5 +1,12 @@
 import { API_ROOT } from '@/config';
-import { clearTokens, getAccessToken, getRefreshToken, saveTokens } from './token';
+import {
+  clearTokens,
+  getAccessToken,
+  getAuthMode,
+  getBasicAuthorizationHeader,
+  getRefreshToken,
+  saveTokens,
+} from './token';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -23,7 +30,7 @@ export interface RequestOptions {
   method?: Method;
   query?: Record<string, string | number | boolean | undefined | null>;
   body?: unknown;
-  /** Attach theBearer token and transparently refresh it on 401. */
+  /** Attach plugin bearer tokens or Basic app-password credentials; refresh bearer tokens on 401. */
   auth?: boolean;
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -76,6 +83,7 @@ function errorCode(payload: unknown): string | undefined {
 }
 
 async function refreshAccessToken(): Promise<boolean> {
+  if ((await getAuthMode()) === 'basic') return false;
   const refreshToken = await getRefreshToken();
   if (!refreshToken) return false;
 
@@ -105,7 +113,7 @@ async function refreshAccessToken(): Promise<boolean> {
 }
 
 /** Performs a single HTTP request without refresh/retry logic. */
-async function fetchOnce<T>(options: RequestOptions, token?: string | null): Promise<ApiResponse<T>> {
+async function fetchOnce<T>(options: RequestOptions, authHeader?: string | null): Promise<ApiResponse<T>> {
   const { path, method = 'GET', query, body, signal, timeoutMs = 20000 } = options;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -115,7 +123,7 @@ async function fetchOnce<T>(options: RequestOptions, token?: string | null): Pro
   const headers: Record<string, string> = { Accept: 'application/json' };
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
   if (body !== undefined && !isFormData) headers['Content-Type'] = 'application/json';
-  if (token) headers.Authorization = `Bearer ${token}`;
+  if (authHeader) headers.Authorization = authHeader;
 
   try {
     const response = await fetch(buildUrl(path, query), {
@@ -140,19 +148,33 @@ async function fetchOnce<T>(options: RequestOptions, token?: string | null): Pro
   }
 }
 
-/** Public API request. Attaches auth when requested and refreshes expired tokens once. */
+/** Public API request. Attaches auth when requested and refreshes expired bearer tokens once. */
 export async function request<T>(options: RequestOptions): Promise<ApiResponse<T>> {
-  const token = options.auth ? await getAccessToken() : null;
+  const mode = options.auth ? await getAuthMode() : null;
+  const accessToken = options.auth && mode === 'token' ? await getAccessToken() : null;
+  const authHeader = !options.auth
+    ? null
+    : mode === 'basic'
+      ? await getBasicAuthorizationHeader()
+      : accessToken
+        ? `Bearer ${accessToken}`
+        : null;
 
   try {
-    return await fetchOnce<T>(options, token);
+    return await fetchOnce<T>(options, authHeader);
   } catch (error) {
     const isUnauthorized = error instanceof ApiError && error.status === 401;
-    if (!isUnauthorized || !options.auth || !(await refreshAccessToken())) {
+    if (!isUnauthorized || !options.auth) throw error;
+
+    if (mode === 'basic') {
+      // Application passwords cannot be refreshed from the app; require sign-in again.
+      await clearTokens();
       throw error;
     }
+
+    if (!(await refreshAccessToken())) throw error;
     const refreshed = await getAccessToken();
-    return fetchOnce<T>(options, refreshed);
+    return fetchOnce<T>(options, refreshed ? `Bearer ${refreshed}` : null);
   }
 }
 
