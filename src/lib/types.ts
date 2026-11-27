@@ -168,6 +168,7 @@ export interface GithubRelease {
   version: string;
   notes: string;
   apkUrl?: string;
+  apkSize?: number;
   htmlUrl: string;
   publishedAt: string;
 }

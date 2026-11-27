@@ -93,7 +93,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
 
         if (settings.autoUpdateEnabled) {
           setStatus('downloading');
-          const apk = await downloadApk(latest.apkUrl, setProgress);
+          const apk = await downloadApk(latest.apkUrl, setProgress, latest.apkSize);
           apkRef.current = apk;
           setDownloaded(true);
         } else {
@@ -119,7 +119,9 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     setError('');
     try {
       const apk =
-        downloaded && apkRef.current ? apkRef.current : await downloadApk(release.apkUrl, setProgress);
+        downloaded && apkRef.current
+          ? apkRef.current
+          : await downloadApk(release.apkUrl, setProgress, release.apkSize);
       apkRef.current = apk;
       setDownloaded(true);
       await installApk(apk);

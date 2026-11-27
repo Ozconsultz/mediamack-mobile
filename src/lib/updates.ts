@@ -34,13 +34,14 @@ export async function getLatestRelease(): Promise<GithubRelease | null> {
       body?: string;
       html_url?: string;
       published_at?: string;
-      assets?: Array<{ name: string; browser_download_url: string }>;
+      assets?: Array<{ name: string; size?: number; browser_download_url: string }>;
     };
     const apk = release.assets?.find((asset) => asset.name.toLowerCase().endsWith('.apk'));
     return {
       version: (release.tag_name ?? '').replace(/^v/, ''),
       notes: release.body ?? '',
       apkUrl: apk?.browser_download_url,
+      apkSize: apk?.size,
       htmlUrl: release.html_url ?? '',
       publishedAt: release.published_at ?? '',
     };
@@ -62,30 +63,46 @@ export interface DownloadedApk {
 export async function downloadApk(
   url: string,
   onProgress?: (fraction: number) => void,
+  expectedSize?: number,
 ): Promise<DownloadedApk> {
   if (Platform.OS !== 'android') throw new Error('APK updates are only available on Android.');
   const cacheDirectory = FileSystem.cacheDirectory;
   if (!cacheDirectory) throw new Error('Storage is unavailable.');
 
   const localUri = `${cacheDirectory}mediamack-update.apk`;
-  const existing = await FileSystem.getInfoAsync(localUri);
-  if (existing.exists) await FileSystem.deleteAsync(localUri, { idempotent: true });
 
-  const download = FileSystem.createDownloadResumable(
-    url,
-    localUri,
-    {},
-    ({ totalBytesWritten, totalBytesExpectedToWrite }) => {
-      if (totalBytesExpectedToWrite > 0) {
-        onProgress?.(totalBytesWritten / totalBytesExpectedToWrite);
-      }
-    },
-  );
-  const result = await download.downloadAsync();
-  if (!result || result.status !== 200) throw new Error('The update could not be downloaded.');
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const existing = await FileSystem.getInfoAsync(localUri);
+    if (existing.exists) await FileSystem.deleteAsync(localUri, { idempotent: true });
+    onProgress?.(0);
 
-  const contentUri = await FileSystem.getContentUriAsync(result.uri);
-  return { localUri: result.uri, contentUri };
+    const download = FileSystem.createDownloadResumable(
+      url,
+      localUri,
+      {},
+      ({ totalBytesWritten, totalBytesExpectedToWrite }) => {
+        if (totalBytesExpectedToWrite > 0) {
+          onProgress?.(totalBytesWritten / totalBytesExpectedToWrite);
+        }
+      },
+    );
+    const result = await download.downloadAsync();
+    if (!result || result.status !== 200) throw new Error('The update could not be downloaded.');
+
+    const info = await FileSystem.getInfoAsync(localUri);
+    const downloadedSize = Number(info.exists ? info.size ?? 0 : 0);
+    if (!expectedSize || downloadedSize === expectedSize) {
+      const contentUri = await FileSystem.getContentUriAsync(result.uri);
+      return { localUri: result.uri, contentUri };
+    }
+
+    await FileSystem.deleteAsync(localUri, { idempotent: true });
+    if (attempt === 2) {
+      throw new Error('The update download was incomplete. Check your connection and try again.');
+    }
+  }
+
+  throw new Error('The update could not be downloaded.');
 }
 
 /**
