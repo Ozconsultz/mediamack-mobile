@@ -78,6 +78,26 @@ Repository secrets required:
 
 Download the APK from the GitHub release page and host it on the website (for example `https://mediamack.gistwheel.com/downloads/mediamack.apk`) and on third-party stores. Keep the same EAS signing key for every release so sideloaded installs can upgrade without uninstalling.
 
+## Credentials and release blockers
+
+The app code is complete; the remaining items are external credentials:
+
+| Item | Where to get it | What it unblocks |
+| --- | --- | --- |
+| Expo login / `EXPO_TOKEN` | `https://expo.dev/settings/access-tokens` | EAS project creation and cloud APK builds. Add the token as the GitHub repository secret `EXPO_TOKEN`, or run `npx eas-cli login` locally. |
+| Real EAS project ID | `npx eas-cli init` after authenticating | Replaces the placeholder in `app.json`; also required for push notifications. |
+| Android signing key | EAS generates and stores it on the first cloud build | Keeps sideloaded installs upgradeable. Use the same key for every release. |
+| Plugin updater token | GitHub fine-grained PAT with **Contents: Read-only** on `Ozconsultz/mediamack-mobile-plugin` | Lets WP Admin check and install private plugin releases. Enter it at **Settings → Mediamack Mobile** on the site. |
+
+Once `EXPO_TOKEN` is available, the remaining release commands are:
+
+```bash
+npx eas-cli init
+git tag v1.0.0 && git push origin v1.0.0
+```
+
+The `Build signed APK` workflow then builds and attaches the APK to the GitHub release.
+
 ## In-app updates
 
 `src/lib/updates.ts` checks `https://api.github.com/repos/Ozconsultz/mediamack-mobile/releases/latest`, compares the tag with the bundled app version, and downloads the signed APK in the background by default. The user can turn this off in **Settings → Automatic updates**. When a download is ready, the app opens an install prompt; Android requires the final confirmation for sideloaded APKs. If installation is not possible, the user is sent to the release page.
