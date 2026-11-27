@@ -20,7 +20,13 @@ export interface ServerCapabilities {
 interface WpApiRoot {
   namespaces?: string[];
   authentication?: {
+    /** Older WordPress versions/core builds used an underscore. */
     application_passwords?: {
+      endpoints?: Record<string, unknown>;
+      [key: string]: unknown;
+    };
+    /** Current WordPress exposes this key with a hyphen. */
+    'application-passwords'?: {
       endpoints?: Record<string, unknown>;
       [key: string]: unknown;
     };
@@ -43,7 +49,9 @@ export async function detectServerCapabilities(): Promise<ServerCapabilities> {
     const root = await requestData<WpApiRoot>({ path: '/', timeoutMs: 15000 });
     const namespaces = root.namespaces ?? [];
     const plugin = namespaces.includes(PLUGIN_NAMESPACE) || Boolean(root.routes?.[`/${PLUGIN_NAMESPACE}/config`]);
-    const applicationPasswords = Boolean(root.authentication?.application_passwords);
+    const applicationPasswords = Boolean(
+      root.authentication?.application_passwords ?? root.authentication?.['application-passwords'],
+    );
 
     return {
       plugin,
