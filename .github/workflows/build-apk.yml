@@ -33,7 +33,16 @@ jobs:
         run: npm ci
 
       - name: Build signed APK
-        run: eas build --platform android --profile production --non-interactive --output ${{ github.workspace }}/mediamack-${{ github.ref_name }}.apk
+        run: |
+          eas build --platform android --profile production --non-interactive --json > "$RUNNER_TEMP/eas-build.json"
+          APK_URL="$(jq -r '.[0].artifacts.applicationArchiveUrl // .[0].artifacts.buildUrl // empty' "$RUNNER_TEMP/eas-build.json")"
+          if [ -z "$APK_URL" ]; then
+            echo "EAS build did not return an APK URL"
+            cat "$RUNNER_TEMP/eas-build.json"
+            exit 1
+          fi
+          curl -L --fail --retry 3 -o "mediamack-${GITHUB_REF_NAME}.apk" "$APK_URL"
+          file "mediamack-${GITHUB_REF_NAME}.apk"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
