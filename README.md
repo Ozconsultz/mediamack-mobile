@@ -10,7 +10,7 @@ The app is built for **direct APK distribution** from the website and third-part
 | --- | --- |
 | App | Expo SDK 58, React Native 0.88, Expo Router, TypeScript |
 | Data | WordPress REST API (`/wp-json/wp/v2/*`) + Gistwheel REST API (`/wp-json/gistwheel/v1/*`) |
-| WordPress companion plugin | Optional: `wp-content/plugins/mediamack-mobile/` in the site repo |
+| WordPress companion plugin | Optional, private repository: `wp-content/plugins/mediamack-mobile/` on the site |
 | Capability detection | Public `/wp-json/` index (`namespaces`, `authentication.application_passwords`) |
 | Auth | Plugin bearer tokens when active; otherwise WordPress Application Passwords via Basic Auth |
 | Offline | TanStack Query cache persisted with AsyncStorage (7 days) |
@@ -46,7 +46,7 @@ The app works without any server-side changes:
 
 To enable the full experience, install the optional plugin:
 
-1. Copy `wordpress-plugin/mediamack-mobile/` from this repository into the site's `wp-content/plugins/` directory. The same copy is also installed locally at `C:\laragon\www\mediamack\wp-content\plugins\mediamack-mobile\`.
+1. Download the latest installable ZIP from the private companion-plugin repository and upload it via **Plugins → Add New → Upload Plugin**. The plugin source is deliberately not stored in this public app repository.
 2. Activate **Mediamack Mobile** in WordPress. Activation creates `wp_mediamack_tokens` and `wp_mediamack_push_tokens`.
 3. In **Settings → General**, enable *Membership → Anyone can register* if you want in-app registration.
 4. Confirm `https://mediamack.gistwheel.com/wp-json/mediamack/v1/config` returns site info.
