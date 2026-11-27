@@ -39,3 +39,9 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# build artifacts and local credentials
+*.apk
+*.aab
+google-services.json
+GoogleService-Info.plist

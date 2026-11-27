@@ -1,25 +1,65 @@
 {
   "expo": {
-    "name": "mediamack-mobile",
+    "name": "Mediamack",
     "slug": "mediamack-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
-    "ios": {
-      "supportsTablet": true
-    },
+    "userInterfaceStyle": "automatic",
+    "scheme": "mediamack",
+    "owner": "ozconsultz",
+    "plugins": [
+      "expo-router",
+      [
+        "expo-notifications",
+        {
+          "color": "#111827"
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Mediamack to use the camera so you can attach photos to your reviews."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Mediamack to access your photos so you can attach them to reviews.",
+          "cameraPermission": "Allow Mediamack to use the camera so you can attach photos to your reviews."
+        }
+      ]
+    ],
     "android": {
+      "package": "com.gistwheel.mediamack",
+      "versionCode": 1,
+      "permissions": [
+        "CAMERA",
+        "READ_MEDIA_IMAGES",
+        "POST_NOTIFICATIONS",
+        "VIBRATE"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
-      },
-      "predictiveBackGestureEnabled": false
+      }
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.gistwheel.mediamack"
     },
     "web": {
       "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "00000000-0000-0000-0000-000000000000"
+      },
+      "apiBaseUrl": "https://mediamack.gistwheel.com",
+      "githubRepo": "Ozconsultz/mediamack-mobile"
     }
   }
 }

@@ -1,0 +1,36 @@
+import Constants from 'expo-constants';
+
+type Extra = {
+  apiBaseUrl?: string;
+  githubRepo?: string;
+  eas?: { projectId?: string };
+};
+
+const extra = (Constants.expoConfig?.extra ?? {}) as Extra;
+
+/** Public WordPress site that powers the app. */
+export const SITE_URL = (extra.apiBaseUrl ?? 'https://mediamack.gistwheel.com').replace(/\/$/, '');
+
+/** WordPress REST API root. */
+export const API_ROOT = `${SITE_URL}/wp-json`;
+
+/** GitHub repository used for source and signed APK releases. */
+export const GITHUB_REPO = extra.githubRepo ?? 'Ozconsultz/mediamack-mobile';
+
+/** EAS project id (set after `eas init`). */
+export const EAS_PROJECT_ID = extra.eas?.projectId ?? '';
+
+export const APP_VERSION = Constants.expoConfig?.version ?? '1.0.0';
+export const APP_NAME = Constants.expoConfig?.name ?? 'Mediamack';
+
+export const QUERY_KEYS = {
+  posts: 'posts',
+  post: 'post',
+  categories: 'categories',
+  reviews: 'reviews',
+  reviewSummary: 'review-summary',
+  users: 'users',
+  search: 'search',
+  requests: 'requests',
+  bookmarks: 'bookmarks',
+} as const;

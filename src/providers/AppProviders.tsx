@@ -1,0 +1,52 @@
+import type { ReactNode } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
+import { QueryClient } from '@tanstack/react-query';
+import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
+import { AuthProvider } from '@/context/AuthContext';
+import { SettingsProvider } from '@/context/SettingsContext';
+
+const ONE_WEEK = 7 * 24 * 60 * 60 * 1000;
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 5 * 60 * 1000,
+      gcTime: ONE_WEEK,
+      retry: 1,
+      refetchOnWindowFocus: false,
+    },
+  },
+});
+
+const persister = createAsyncStoragePersister({ storage: AsyncStorage });
+
+export function AppProviders({ children }: { children: ReactNode }) {
+  return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <PersistQueryClientProvider
+          client={queryClient}
+          persistOptions={{
+            persister,
+            maxAge: ONE_WEEK,
+            dehydrateOptions: {
+              shouldDehydrateQuery: (query) => query.state.status === 'success',
+            },
+          }}
+          onSuccess={() => queryClient.resumePausedMutations()}
+        >
+          <AuthProvider>
+            <SettingsProvider>
+              <StatusBar style="auto" />
+              {children}
+            </SettingsProvider>
+          </AuthProvider>
+        </PersistQueryClientProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
+  );
+}

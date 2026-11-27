@@ -1,0 +1,75 @@
+import { useState } from 'react';
+import { Alert, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Pressable } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import { Button } from '@/components/ui';
+import { useAuth } from '@/context/AuthContext';
+import { ApiError } from '@/lib/http';
+import { spacing, useAppTheme } from '@/theme';
+
+export default function RegisterScreen() {
+  const router = useRouter();
+  const { signUp } = useAuth();
+  const theme = useAppTheme();
+  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const styles = makeStyles(theme);
+
+  const submit = async () => {
+    if (!username.trim() || !email.trim() || password.length < 8) {
+      Alert.alert('Check your details', 'Use a username, email and a password of at least 8 characters.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await signUp({ username: username.trim(), email: email.trim(), password });
+      router.replace('/(tabs)/profile');
+    } catch (error) {
+      Alert.alert('Registration failed', error instanceof ApiError ? error.message : 'Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <Pressable onPress={() => router.back()} style={styles.back}>
+          <Ionicons name="arrow-back" size={24} color={theme.text} />
+        </Pressable>
+        <Text style={styles.title}>Join Mediamack</Text>
+        <Text style={styles.subtitle}>Share your reviews and keep them synced across devices.</Text>
+
+        <Text style={styles.label}>Username</Text>
+        <TextInput value={username} onChangeText={setUsername} autoCapitalize="none" style={styles.input} placeholder="yourname" placeholderTextColor={theme.textMuted} />
+        <Text style={styles.label}>Email</Text>
+        <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" style={styles.input} placeholder="you@example.com" placeholderTextColor={theme.textMuted} />
+        <Text style={styles.label}>Password</Text>
+        <TextInput value={password} onChangeText={setPassword} secureTextEntry style={styles.input} placeholder="At least 8 characters" placeholderTextColor={theme.textMuted} />
+
+        <Button title="Create account" onPress={submit} loading={busy} />
+        <Pressable onPress={() => router.push('/login')} style={styles.link}>
+          <Text style={styles.linkText}>Already have an account? Sign in</Text>
+        </Pressable>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+function makeStyles(theme: ReturnType<typeof useAppTheme>) {
+  return StyleSheet.create({
+    safe: { flex: 1, backgroundColor: theme.background },
+    content: { paddingHorizontal: spacing.md, paddingBottom: spacing.xl },
+    back: { paddingVertical: spacing.md, alignSelf: 'flex-start' },
+    title: { color: theme.text, fontSize: 28, fontWeight: '800', marginTop: spacing.md },
+    subtitle: { color: theme.textMuted, fontSize: 14, marginTop: spacing.sm, marginBottom: spacing.xl },
+    label: { color: theme.text, fontWeight: '700', fontSize: 13, marginBottom: spacing.sm, marginTop: spacing.md },
+    input: { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border, borderRadius: 12, paddingHorizontal: spacing.md, minHeight: 48, color: theme.text },
+    link: { alignSelf: 'center', padding: spacing.lg },
+    linkText: { color: theme.primary, fontWeight: '700' },
+  });
+}
