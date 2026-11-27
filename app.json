@@ -37,6 +37,7 @@
         "CAMERA",
         "READ_MEDIA_IMAGES",
         "POST_NOTIFICATIONS",
+        "REQUEST_INSTALL_PACKAGES",
         "VIBRATE"
       ],
       "adaptiveIcon": {
