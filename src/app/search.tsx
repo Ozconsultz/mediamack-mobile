@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { FlatList, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { FlashList } from '@shopify/flash-list';
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
+import { AppHeader } from '@/components/AppHeader';
 import { PostCard } from '@/components/PostCard';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui';
 import { QUERY_KEYS } from '@/config';
@@ -30,7 +32,7 @@ export default function SearchScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <FlatList
+      <FlashList
         data={items}
         keyExtractor={(item) => String(item.id)}
         renderItem={({ item }) =>
@@ -56,12 +58,7 @@ export default function SearchScreen() {
         contentContainerStyle={styles.content}
         ListHeaderComponent={
           <View>
-            <View style={styles.header}>
-              <Pressable onPress={() => router.back()} hitSlop={8}>
-                <Ionicons name="arrow-back" size={24} color={theme.text} />
-              </Pressable>
-              <Text style={styles.title}>{pickForReview ? 'Choose an item' : 'Search'}</Text>
-            </View>
+            <AppHeader title={pickForReview ? 'Choose an item' : 'Search'} showBack />
             <View style={styles.inputRow}>
               <TextInput
                 value={text}
@@ -94,8 +91,6 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: theme.background },
     content: { paddingHorizontal: spacing.md, paddingBottom: spacing.xl },
-    header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.md },
-    title: { color: theme.text, fontSize: 22, fontWeight: '800' },
     inputRow: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md },
     input: {
       flex: 1,

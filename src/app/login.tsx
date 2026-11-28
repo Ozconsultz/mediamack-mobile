@@ -1,20 +1,32 @@
-import { useState } from 'react';
-import { Alert, Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useState, type ComponentProps } from 'react';
+import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { ResponseType, useAuthRequest } from 'expo-auth-session';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { AppHeader } from '@/components/AppHeader';
 import { Button } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
 import { useServer } from '@/context/ServerContext';
 import { SITE_URL } from '@/config';
 import { ApiError } from '@/lib/http';
-import { spacing, useAppTheme } from '@/theme';
+import {
+  isProviderConfigured,
+  labelFor,
+  OAUTH_CLIENT_IDS,
+  OAUTH_DISCOVERY,
+  OAUTH_REDIRECT_URI,
+  OAUTH_SCOPES,
+  startProviderHandoff,
+  type OAuthProvider,
+  type UnifiedAuthProvider,
+} from '@/lib/unifiedAuth';
+import { radius, spacing, useAppTheme } from '@/theme';
 
 export default function LoginScreen() {
   const params = useLocalSearchParams<{ next?: string }>();
   const router = useRouter();
-  const { signIn } = useAuth();
+  const { signIn, signInWithProvider } = useAuth();
   const { capabilities, loading: detecting } = useServer();
   const theme = useAppTheme();
   const [identifier, setIdentifier] = useState('');
@@ -22,6 +34,71 @@ export default function LoginScreen() {
   const [busy, setBusy] = useState(false);
   const styles = makeStyles(theme);
   const tokenMode = capabilities.tokenAuth;
+  const next = decode(params.next);
+
+  const [googleRequest, googleResponse, promptGoogle] = useAuthRequest(
+    {
+      clientId: OAUTH_CLIENT_IDS.google || 'unconfigured',
+      redirectUri: OAUTH_REDIRECT_URI,
+      scopes: OAUTH_SCOPES.google,
+      responseType: ResponseType.Code,
+      usePKCE: true,
+    },
+    OAUTH_DISCOVERY.google,
+  );
+  const [linkedinRequest, linkedinResponse, promptLinkedin] = useAuthRequest(
+    {
+      clientId: OAUTH_CLIENT_IDS.linkedin || 'unconfigured',
+      redirectUri: OAUTH_REDIRECT_URI,
+      scopes: OAUTH_SCOPES.linkedin,
+      responseType: ResponseType.Code,
+      usePKCE: false,
+    },
+    OAUTH_DISCOVERY.linkedin,
+  );
+
+  const finishProvider = useCallback(
+    async (provider: UnifiedAuthProvider, credential?: string | Record<string, unknown>) => {
+      setBusy(true);
+      try {
+        await signInWithProvider(provider, credential);
+        router.replace(next || '/(tabs)/profile');
+      } catch (error) {
+        Alert.alert(
+          `${labelFor(provider)} sign in failed`,
+          error instanceof ApiError || error instanceof Error
+            ? error.message
+            : 'Please try again.',
+        );
+      } finally {
+        setBusy(false);
+      }
+    },
+    [next, router, signInWithProvider],
+  );
+
+  useEffect(() => {
+    if (googleResponse?.type !== 'success') return;
+    const code = googleResponse.params.code;
+    if (code) {
+      void finishProvider('google', {
+        code,
+        codeVerifier: googleRequest?.codeVerifier ?? null,
+        redirectUri: OAUTH_REDIRECT_URI,
+      });
+    }
+  }, [googleResponse, googleRequest?.codeVerifier, finishProvider]);
+
+  useEffect(() => {
+    if (linkedinResponse?.type !== 'success') return;
+    const code = linkedinResponse.params.code;
+    if (code) {
+      void finishProvider('linkedin', {
+        code,
+        redirectUri: OAUTH_REDIRECT_URI,
+      });
+    }
+  }, [linkedinResponse, linkedinRequest, finishProvider]);
 
   const submit = async () => {
     if (!identifier.trim() || !password) {
@@ -36,27 +113,57 @@ export default function LoginScreen() {
     setBusy(true);
     try {
       await signIn(identifier.trim(), password);
-      const next = decode(params.next);
       router.replace(next || '/(tabs)/profile');
     } catch (error) {
-      Alert.alert('Sign in failed', error instanceof ApiError || error instanceof Error ? error.message : 'Please check your details and try again.');
+      Alert.alert(
+        'Sign in failed',
+        error instanceof ApiError || error instanceof Error
+          ? error.message
+          : 'Please check your details and try again.',
+      );
     } finally {
       setBusy(false);
     }
   };
 
+  const startHandoff = async (provider: 'passkey' | 'telegram') => {
+    if (!isProviderConfigured(provider)) {
+      Alert.alert(
+        `${labelFor(provider)} not configured`,
+        `Add the ${labelFor(provider)} handoff URL to your build environment to enable this option.`,
+      );
+      return;
+    }
+    setBusy(true);
+    try {
+      const opened = await startProviderHandoff(provider);
+      if (!opened) Alert.alert('Could not open sign in', 'The sign in page could not be opened.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const startOAuth = (provider: OAuthProvider) => {
+    if (!isProviderConfigured(provider)) {
+      Alert.alert(
+        `${labelFor(provider)} not configured`,
+        `Add the ${labelFor(provider)} client ID to your build environment to enable this option.`,
+      );
+      return;
+    }
+    (provider === 'google' ? promptGoogle : promptLinkedin)();
+  };
+
+  const anyProviderConfigured =
+    isProviderConfigured('google') ||
+    isProviderConfigured('linkedin') ||
+    isProviderConfigured('passkey') ||
+    isProviderConfigured('telegram');
+
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Pressable onPress={() => router.back()} style={styles.back}>
-          <Ionicons name="arrow-back" size={24} color={theme.text} />
-        </Pressable>
-        <Text style={styles.title}>Welcome back</Text>
-        <Text style={styles.subtitle}>
-          {tokenMode
-            ? 'Sign in to review, save and sync your activity.'
-            : 'Sign in with a WordPress application password to review and sync your activity.'}
-        </Text>
+        <AppHeader title="Welcome back" subtitle="Sign in to review, save and sync" showBack />
 
         {!tokenMode && !detecting ? (
           <View style={styles.note}>
@@ -91,35 +198,127 @@ export default function LoginScreen() {
         />
 
         {!tokenMode ? (
-          <Pressable
+          <PressableLink
+            label="Create an application password"
             onPress={() => void Linking.openURL(`${SITE_URL}/wp-admin/profile.php`)}
             style={styles.link}
-          >
-            <Text style={styles.linkText}>Create an application password</Text>
-          </Pressable>
+          />
         ) : null}
 
         <Button
-          title={detecting ? 'Checking site…' : 'Sign in'}
+          title={detecting ? 'Checking site…' : 'Sign in with email'}
           onPress={submit}
           loading={busy}
-          disabled={detecting}
+          disabled={detecting || busy}
         />
 
+        <View style={styles.orRow}>
+          <View style={styles.orLine} />
+          <Text style={styles.orText}>or continue with</Text>
+          <View style={styles.orLine} />
+        </View>
+
+        <ProviderButton
+          label="Google"
+          icon="logo-google"
+          configured={isProviderConfigured('google')}
+          disabled={busy}
+          onPress={() => startOAuth('google')}
+        />
+        <ProviderButton
+          label="LinkedIn"
+          icon="logo-linkedin"
+          configured={isProviderConfigured('linkedin')}
+          disabled={busy}
+          onPress={() => startOAuth('linkedin')}
+        />
+        <ProviderButton
+          label="Passkey"
+          icon="finger-print"
+          configured={isProviderConfigured('passkey')}
+          disabled={busy}
+          onPress={() => void startHandoff('passkey')}
+        />
+        <ProviderButton
+          label="Telegram"
+          icon="paper-plane"
+          configured={isProviderConfigured('telegram')}
+          disabled={busy}
+          onPress={() => void startHandoff('telegram')}
+        />
+
+        {!anyProviderConfigured ? (
+          <Text style={styles.hint}>
+            Social, passkey and Telegram sign-in become active once the server provider credentials
+            are configured.
+          </Text>
+        ) : null}
+
         {tokenMode ? (
-          <Pressable onPress={() => router.push('/register')} style={styles.link}>
-            <Text style={styles.linkText}>New here? Create an account</Text>
-          </Pressable>
+          <PressableLink
+            label="New here? Create an account"
+            onPress={() => router.push('/register')}
+            style={styles.link}
+          />
         ) : (
-          <Pressable
+          <PressableLink
+            label="New here? Sign up on the website"
             onPress={() => void Linking.openURL(`${SITE_URL}/wp-login.php?action=register`)}
             style={styles.link}
-          >
-            <Text style={styles.linkText}>New here? Sign up on the website</Text>
-          </Pressable>
+          />
         )}
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+function PressableLink({
+  label,
+  onPress,
+  style,
+}: {
+  label: string;
+  onPress: () => void;
+  style?: object;
+}) {
+  const theme = useAppTheme();
+  return (
+    <Pressable onPress={onPress} style={style}>
+      <Text style={{ color: theme.primary, fontWeight: '700' }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function ProviderButton({
+  label,
+  icon,
+  configured,
+  disabled,
+  onPress,
+}: {
+  label: string;
+  icon: ComponentProps<typeof Ionicons>['name'];
+  configured: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  const theme = useAppTheme();
+  const styles = makeStyles(theme);
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      style={({ pressed }) => [
+        styles.provider,
+        { opacity: disabled || !configured ? 0.5 : pressed ? 0.75 : 1 },
+      ]}
+      accessibilityRole="button"
+      accessibilityLabel={`Continue with ${label}`}
+    >
+      <Ionicons name={icon} size={19} color={theme.text} />
+      <Text style={styles.providerText}>Continue with {label}</Text>
+      {!configured ? <Ionicons name="lock-closed-outline" size={14} color={theme.textMuted} /> : null}
+    </Pressable>
   );
 }
 
@@ -136,14 +335,48 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: theme.background },
     content: { paddingHorizontal: spacing.md, paddingBottom: spacing.xl },
-    back: { paddingVertical: spacing.md, alignSelf: 'flex-start' },
-    title: { color: theme.text, fontSize: 28, fontWeight: '800', marginTop: spacing.md },
-    subtitle: { color: theme.textMuted, fontSize: 14, marginTop: spacing.sm, marginBottom: spacing.xl },
-    note: { flexDirection: 'row', gap: spacing.sm, backgroundColor: theme.surfaceAlt, borderRadius: 12, padding: spacing.md, marginBottom: spacing.lg },
+    note: {
+      flexDirection: 'row',
+      gap: spacing.sm,
+      backgroundColor: theme.surfaceAlt,
+      borderRadius: 12,
+      padding: spacing.md,
+      marginBottom: spacing.lg,
+    },
     noteText: { flex: 1, color: theme.textMuted, fontSize: 13, lineHeight: 19 },
     label: { color: theme.text, fontWeight: '700', fontSize: 13, marginBottom: spacing.sm, marginTop: spacing.md },
-    input: { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border, borderRadius: 12, paddingHorizontal: spacing.md, minHeight: 48, color: theme.text },
+    input: {
+      backgroundColor: theme.surface,
+      borderWidth: 1,
+      borderColor: theme.border,
+      borderRadius: 12,
+      paddingHorizontal: spacing.md,
+      minHeight: 48,
+      color: theme.text,
+    },
     link: { alignSelf: 'center', padding: spacing.md },
-    linkText: { color: theme.primary, fontWeight: '700' },
+    orRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginVertical: spacing.lg },
+    orLine: { flex: 1, height: 1, backgroundColor: theme.border },
+    orText: { color: theme.textMuted, fontSize: 12 },
+    provider: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      minHeight: 48,
+      paddingHorizontal: spacing.md,
+      backgroundColor: theme.surface,
+      borderWidth: 1,
+      borderColor: theme.border,
+      borderRadius: radius.md,
+      marginBottom: spacing.sm,
+    },
+    providerText: { color: theme.text, fontSize: 14, fontWeight: '700', flex: 1 },
+    hint: {
+      color: theme.textMuted,
+      fontSize: 12,
+      lineHeight: 18,
+      textAlign: 'center',
+      marginTop: spacing.sm,
+    },
   });
 }

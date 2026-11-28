@@ -83,7 +83,8 @@ function errorCode(payload: unknown): string | undefined {
 }
 
 async function refreshAccessToken(): Promise<boolean> {
-  if ((await getAuthMode()) === 'basic') return false;
+  const mode = await getAuthMode();
+  if (mode === 'basic' || mode === 'bridge') return false;
   const refreshToken = await getRefreshToken();
   if (!refreshToken) return false;
 
@@ -113,7 +114,10 @@ async function refreshAccessToken(): Promise<boolean> {
 }
 
 /** Performs a single HTTP request without refresh/retry logic. */
-async function fetchOnce<T>(options: RequestOptions, authHeader?: string | null): Promise<ApiResponse<T>> {
+async function fetchOnce<T>(
+  options: RequestOptions,
+  authHeaders?: Record<string, string>,
+): Promise<ApiResponse<T>> {
   const { path, method = 'GET', query, body, signal, timeoutMs = 20000 } = options;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -123,7 +127,7 @@ async function fetchOnce<T>(options: RequestOptions, authHeader?: string | null)
   const headers: Record<string, string> = { Accept: 'application/json' };
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
   if (body !== undefined && !isFormData) headers['Content-Type'] = 'application/json';
-  if (authHeader) headers.Authorization = authHeader;
+  if (authHeaders) Object.assign(headers, authHeaders);
 
   try {
     const response = await fetch(buildUrl(path, query), {
@@ -151,30 +155,36 @@ async function fetchOnce<T>(options: RequestOptions, authHeader?: string | null)
 /** Public API request. Attaches auth when requested and refreshes expired bearer tokens once. */
 export async function request<T>(options: RequestOptions): Promise<ApiResponse<T>> {
   const mode = options.auth ? await getAuthMode() : null;
-  const accessToken = options.auth && mode === 'token' ? await getAccessToken() : null;
-  const authHeader = !options.auth
-    ? null
-    : mode === 'basic'
-      ? await getBasicAuthorizationHeader()
-      : accessToken
-        ? `Bearer ${accessToken}`
-        : null;
+  let authHeaders: Record<string, string> | undefined;
+
+  if (options.auth && mode === 'basic') {
+    const basic = await getBasicAuthorizationHeader();
+    if (basic) authHeaders = { Authorization: basic };
+  } else if (options.auth && (mode === 'token' || mode === 'bridge')) {
+    const token = await getAccessToken();
+    if (token) {
+      authHeaders =
+        mode === 'bridge'
+          ? { 'X-Gistwheel-Bridge-Token': token }
+          : { Authorization: `Bearer ${token}` };
+    }
+  }
 
   try {
-    return await fetchOnce<T>(options, authHeader);
+    return await fetchOnce<T>(options, authHeaders);
   } catch (error) {
     const isUnauthorized = error instanceof ApiError && error.status === 401;
     if (!isUnauthorized || !options.auth) throw error;
 
-    if (mode === 'basic') {
-      // Application passwords cannot be refreshed from the app; require sign-in again.
+    if (mode === 'basic' || mode === 'bridge') {
+      // Neither application passwords nor bridge tokens can be refreshed here.
       await clearTokens();
       throw error;
     }
 
     if (!(await refreshAccessToken())) throw error;
     const refreshed = await getAccessToken();
-    return fetchOnce<T>(options, refreshed ? `Bearer ${refreshed}` : null);
+    return fetchOnce<T>(options, refreshed ? { Authorization: `Bearer ${refreshed}` } : undefined);
   }
 }
 

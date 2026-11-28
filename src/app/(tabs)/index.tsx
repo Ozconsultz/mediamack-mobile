@@ -1,9 +1,12 @@
 import { useCallback, useState } from 'react';
-import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { FlashList } from '@shopify/flash-list';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { AdSlot } from '@/components/AdSlot';
+import { AppHeader } from '@/components/AppHeader';
 import { PostCard } from '@/components/PostCard';
 import { Button, Chip, EmptyState, ErrorState, LoadingState } from '@/components/ui';
 import { QUERY_KEYS } from '@/config';
@@ -48,7 +51,7 @@ export default function HomeScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <FlatList
+      <FlashList
         data={items}
         keyExtractor={(item) => String(item.id)}
         renderItem={({ item, index }) => (
@@ -63,32 +66,31 @@ export default function HomeScreen() {
         showsVerticalScrollIndicator={false}
         ListHeaderComponent={
           <View>
-            <View style={styles.topBar}>
-              <View style={styles.brand}>
-                <View style={styles.brandMark}>
-                  <Ionicons name="sparkles" size={17} color="#FFFFFF" />
-                </View>
-                <Text style={styles.brandText}>MEDIAMACK</Text>
-              </View>
-              <View style={styles.actions}>
-                <Pressable
-                  onPress={() => router.push('/search')}
-                  hitSlop={8}
-                  accessibilityRole="button"
-                  accessibilityLabel="Search reviews"
-                >
-                  <Ionicons name="search" size={22} color={theme.text} />
-                </Pressable>
-                <Pressable
-                  onPress={() => router.push('/notifications')}
-                  hitSlop={8}
-                  accessibilityRole="button"
-                  accessibilityLabel="Notifications"
-                >
-                  <Ionicons name="notifications-outline" size={22} color={theme.text} />
-                </Pressable>
-              </View>
-            </View>
+            <AppHeader
+              title="MEDIAMACK"
+              eyebrow="HONEST REVIEWS"
+              brand
+              actions={
+                <>
+                  <Pressable
+                    onPress={() => router.push('/search')}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel="Search reviews"
+                  >
+                    <Ionicons name="search" size={22} color={theme.text} />
+                  </Pressable>
+                  <Pressable
+                    onPress={() => router.push('/notifications')}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel="Notifications"
+                  >
+                    <Ionicons name="notifications-outline" size={22} color={theme.text} />
+                  </Pressable>
+                </>
+              }
+            />
 
             <View style={styles.hero}>
               <View style={styles.heroCopy}>
@@ -102,6 +104,8 @@ export default function HomeScreen() {
                 <Ionicons name="star" size={30} color={theme.accent} />
               </View>
             </View>
+
+            <AdSlot />
 
             <View style={styles.sectionHeader}>
               <Text style={styles.sectionTitle}>Latest reviews</Text>
@@ -159,24 +163,6 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: theme.background },
     content: { paddingHorizontal: spacing.md, paddingBottom: spacing.xl },
-    topBar: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      paddingTop: spacing.sm,
-      paddingBottom: spacing.md,
-    },
-    brand: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-    brandMark: {
-      width: 32,
-      height: 32,
-      borderRadius: 10,
-      backgroundColor: theme.community,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    brandText: { color: theme.text, fontSize: 13, fontWeight: '900', letterSpacing: 1.3 },
-    actions: { flexDirection: 'row', gap: spacing.lg },
     hero: {
       flexDirection: 'row',
       alignItems: 'center',

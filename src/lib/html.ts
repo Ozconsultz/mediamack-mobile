@@ -39,6 +39,27 @@ export function stripHtml(html: string): string {
   );
 }
 
+/**
+ * Removes active/embedded content and unsafe attributes before native HTML
+ * rendering. WordPress content is less trusted than app code, so scripts,
+ * iframes, forms, inline styles and event handlers never reach the renderer.
+ */
+export function sanitizeArticleHtml(html: string): string {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<style[\s\S]*?<\/style>/gi, '')
+    .replace(/<iframe[\s\S]*?<\/iframe>/gi, '')
+    .replace(/<object[\s\S]*?<\/object>/gi, '')
+    .replace(/<embed\b[^>]*>/gi, '')
+    .replace(/<form[\s\S]*?<\/form>/gi, '')
+    .replace(/<link\b[^>]*>/gi, '')
+    .replace(/<meta\b[^>]*>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/\sstyle\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(href|src|action)\s*=\s*(?:"|')?\s*javascript:[^"'\s>]*(?:"|')?/gi, '')
+    .replace(/\s(?:id|class)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+}
+
 export function excerptPreview(html: string, length = 180): string {
   const text = stripHtml(html);
   return text.length > length ? `${text.slice(0, length).trimEnd()}…` : text;

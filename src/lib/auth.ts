@@ -11,6 +11,7 @@ import {
 import type { AppUser } from './types';
 
 const NS = '/mediamack/v1/auth';
+const BRIDGE_NS = '/gistwheel-bridge/v1';
 
 interface WpMe {
   id: number;
@@ -66,8 +67,32 @@ export async function register(input: {
   return session.user;
 }
 
+/** Reads the user behind a Gistwheel bridge SSO token. */
+export async function fetchBridgeUser(): Promise<AppUser> {
+  const me = await requestData<{
+    id: number;
+    email?: string;
+    displayName?: string;
+    username?: string;
+    roles?: string[];
+    avatarUrl?: string;
+  }>({ path: `${BRIDGE_NS}/me`, auth: true });
+  const username = me.username ?? '';
+
+  return {
+    id: Number(me.id),
+    username,
+    email: me.email ?? '',
+    displayName: me.displayName ?? username,
+    avatar: me.avatarUrl,
+    roles: me.roles,
+  };
+}
+
 export async function fetchCurrentUser(): Promise<AppUser> {
-  if ((await getAuthMode()) === 'basic') return fetchWpMe();
+  const mode = await getAuthMode();
+  if (mode === 'basic') return fetchWpMe();
+  if (mode === 'bridge') return fetchBridgeUser();
   return requestData<AppUser>({ path: `${NS}/me`, auth: true });
 }
 
@@ -106,7 +131,7 @@ export async function restoreSession(): Promise<RestoredSession | null> {
   }
 }
 
-/** Revokes plugin tokens when possible; app passwords are cleared locally only. */
+/** Revokes plugin tokens when possible; app passwords and bridge tokens are cleared locally. */
 export async function logout(mode?: AuthMode): Promise<void> {
   const active = mode ?? (await getAuthMode());
   if (active === 'token') {

@@ -8,14 +8,20 @@ import {
   restoreSession,
 } from '@/lib/auth';
 import { useServer } from './ServerContext';
-import type { AuthMode } from '@/lib/token';
+import { saveBridgeToken, type AuthMode } from '@/lib/token';
 import type { AppUser } from '@/lib/types';
+import { exchangeUnifiedAuth, type UnifiedAuthProvider } from '@/lib/unifiedAuth';
 
 interface AuthContextValue {
   user: AppUser | null;
   mode: AuthMode;
   loading: boolean;
   signIn: (identifier: string, password: string, mode?: AuthMode) => Promise<void>;
+  signInWithProvider: (
+    provider: UnifiedAuthProvider,
+    credential?: string | Record<string, unknown>,
+  ) => Promise<void>;
+  completeProviderSignIn: (token: string, user: AppUser) => Promise<void>;
   signUp: (input: { username: string; email: string; password: string }) => Promise<void>;
   signOut: () => Promise<void>;
   setUser: (user: AppUser | null) => void;
@@ -58,6 +64,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [capabilities.tokenAuth],
   );
 
+  const signInWithProvider = useCallback(
+    async (
+      provider: UnifiedAuthProvider,
+      credential?: string | Record<string, unknown>,
+    ) => {
+      const session = await exchangeUnifiedAuth(provider, credential);
+      setUser(session.user);
+      setMode(session.mode);
+    },
+    [],
+  );
+
+  const completeProviderSignIn = useCallback(async (token: string, user: AppUser) => {
+    await saveBridgeToken(token);
+    setUser(user);
+    setMode('bridge');
+  }, []);
+
   const signUp = useCallback(async (input: { username: string; email: string; password: string }) => {
     const signedInUser = await apiRegister(input);
     setUser(signedInUser);
@@ -71,8 +95,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [mode]);
 
   const value = useMemo(
-    () => ({ user, mode, loading, signIn, signUp, signOut, setUser }),
-    [user, mode, loading, signIn, signUp, signOut],
+    () => ({
+      user,
+      mode,
+      loading,
+      signIn,
+      signInWithProvider,
+      completeProviderSignIn,
+      signUp,
+      signOut,
+      setUser,
+    }),
+    [user, mode, loading, signIn, signInWithProvider, completeProviderSignIn, signUp, signOut],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

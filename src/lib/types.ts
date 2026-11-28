@@ -83,6 +83,7 @@ export interface Review {
   entity_type: string;
   user_id: number;
   author_name?: string;
+  author_avatar?: string;
   rating: number;
   review_title: string;
   review_body: string;

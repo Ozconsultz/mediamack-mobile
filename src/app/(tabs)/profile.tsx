@@ -3,6 +3,8 @@ import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'r
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import { AppHeader } from '@/components/AppHeader';
+import { Avatar } from '@/components/Avatar';
 import { Button, Card } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
 import { useServer } from '@/context/ServerContext';
@@ -35,13 +37,11 @@ export default function ProfileScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.title}>Your profile</Text>
+        <AppHeader title="Your profile" subtitle="Account and app settings" />
 
         <Card>
           <View style={styles.userRow}>
-            <View style={styles.avatar}>
-              <Ionicons name="person" size={28} color={theme.primary} />
-            </View>
+            <Avatar name={user?.displayName ?? 'Guest'} uri={user?.avatar} size={52} />
             <View style={{ flex: 1 }}>
               <Text style={styles.userName}>{user?.displayName ?? 'Guest'}</Text>
               <Text style={styles.userMeta}>
@@ -106,9 +106,7 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: theme.background },
     content: { paddingHorizontal: spacing.md, paddingBottom: spacing.xl },
-    title: { color: theme.text, fontSize: 26, fontWeight: '800', paddingTop: spacing.lg, paddingBottom: spacing.md },
     userRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginBottom: spacing.lg },
-    avatar: { width: 52, height: 52, borderRadius: 26, backgroundColor: theme.surfaceAlt, alignItems: 'center', justifyContent: 'center' },
     userName: { color: theme.text, fontSize: 18, fontWeight: '800' },
     userMeta: { color: theme.textMuted, fontSize: 13, marginTop: 2 },
     gap: { height: spacing.sm },

@@ -6,7 +6,7 @@ const BASIC_USER_KEY = 'mediamack.basicUser';
 const BASIC_PASSWORD_KEY = 'mediamack.basicPassword';
 const AUTH_MODE_KEY = 'mediamack.authMode';
 
-export type AuthMode = 'token' | 'basic';
+export type AuthMode = 'token' | 'basic' | 'bridge';
 
 /** Access tokens live in the secure keystore (Keychain / Keystore), never AsyncStorage. */
 export async function saveTokens(accessToken: string, refreshToken: string): Promise<void> {
@@ -23,6 +23,19 @@ export async function getAccessToken(): Promise<string | null> {
 
 export async function getRefreshToken(): Promise<string | null> {
   return read(REFRESH_TOKEN_KEY);
+}
+
+/**
+ * Stores a Gistwheel bridge SSO token. Bridge tokens are sent with the
+ * bridge-specific header and cannot be refreshed from the app, so no refresh
+ * token is written.
+ */
+export async function saveBridgeToken(token: string): Promise<void> {
+  await Promise.all([
+    SecureStore.setItemAsync(ACCESS_TOKEN_KEY, token),
+    SecureStore.setItemAsync(REFRESH_TOKEN_KEY, ''),
+    SecureStore.setItemAsync(AUTH_MODE_KEY, 'bridge'),
+  ]);
 }
 
 export async function saveBasicCredentials(username: string, appPassword: string): Promise<void> {
@@ -44,7 +57,9 @@ export async function hasBasicCredentials(): Promise<boolean> {
 }
 
 export async function getAuthMode(): Promise<AuthMode> {
-  return (await read(AUTH_MODE_KEY)) === 'basic' ? 'basic' : 'token';
+  const value = await read(AUTH_MODE_KEY);
+  if (value === 'basic' || value === 'bridge') return value;
+  return 'token';
 }
 
 /** Builds the Authorization header for WordPress Application Passwords. */

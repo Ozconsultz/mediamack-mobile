@@ -1,22 +1,29 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import { formatDate } from '@/lib/html';
 import type { Review } from '@/lib/types';
 import { useAppTheme, radius, spacing } from '@/theme';
+import { Avatar } from './Avatar';
 import { Rating } from './ui';
 
-export function ReviewCard({ review, authorName }: { review: Review; authorName?: string }) {
+export function ReviewCard({
+  review,
+  authorName,
+  authorAvatar,
+}: {
+  review: Review;
+  authorName?: string;
+  authorAvatar?: string;
+}) {
   const theme = useAppTheme();
   const styles = makeStyles(theme);
+  const name = authorName || review.author_name || 'Community member';
 
   return (
     <View style={styles.card}>
       <View style={styles.header}>
-        <View style={styles.avatar}>
-          <Ionicons name="person" size={18} color={theme.primary} />
-        </View>
+        <Avatar name={name} uri={authorAvatar || review.author_avatar} size={34} />
         <View style={{ flex: 1 }}>
-          <Text style={styles.author}>{authorName || review.author_name || 'Community member'}</Text>
+          <Text style={styles.author}>{name}</Text>
           <Text style={styles.date}>{formatDate(review.created_at)}</Text>
         </View>
         <Rating value={review.rating} size={14} />
@@ -56,14 +63,6 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
       marginBottom: spacing.md,
     },
     header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-    avatar: {
-      width: 34,
-      height: 34,
-      borderRadius: 17,
-      backgroundColor: theme.surfaceAlt,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
     author: { color: theme.text, fontWeight: '700', fontSize: 14 },
     date: { color: theme.textMuted, fontSize: 11, marginTop: 2 },
     title: { color: theme.text, fontSize: 15, fontWeight: '700', marginTop: spacing.md },

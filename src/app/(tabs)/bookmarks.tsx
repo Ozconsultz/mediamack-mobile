@@ -1,8 +1,10 @@
 import { useCallback, useState } from 'react';
-import { FlatList, StyleSheet, Text } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { FlashList } from '@shopify/flash-list';
 import { useFocusEffect } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
+import { AppHeader } from '@/components/AppHeader';
 import { PostCard } from '@/components/PostCard';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui';
 import { QUERY_KEYS } from '@/config';
@@ -31,14 +33,14 @@ export default function BookmarksScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <FlatList
+      <FlashList
         data={posts.data ?? []}
         keyExtractor={(item) => String(item.id)}
         renderItem={({ item }) => (
           <PostCard post={item} bookmarked onToggleBookmark={remove} />
         )}
         contentContainerStyle={styles.content}
-        ListHeaderComponent={<Text style={styles.title}>Saved for later</Text>}
+        ListHeaderComponent={<AppHeader title="Saved for later" subtitle="Your offline reading list" />}
         ListEmptyComponent={
           ids.length === 0 ? (
             <EmptyState
@@ -60,6 +62,5 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: theme.background },
     content: { paddingHorizontal: spacing.md, paddingBottom: spacing.xl },
-    title: { color: theme.text, fontSize: 26, fontWeight: '800', paddingTop: spacing.lg, paddingBottom: spacing.md },
   });
 }

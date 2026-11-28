@@ -4,19 +4,38 @@ import { Stack, useRouter } from 'expo-router';
 import { LockOverlay } from '@/components/LockOverlay';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { UpdatePrompt } from '@/components/UpdatePrompt';
+import { useAuth } from '@/context/AuthContext';
 import { AppProviders } from '@/providers/AppProviders';
+import { openExternalUrl, safeWebUrl } from '@/lib/browser';
 import { startNotificationListeners } from '@/lib/notifications';
+import { parseAuthCallbackUrl } from '@/lib/unifiedAuth';
 import { useAppTheme } from '@/theme';
 
 function RootNavigator() {
   const router = useRouter();
   const theme = useAppTheme();
+  const { completeProviderSignIn } = useAuth();
+
+  useEffect(() => {
+    const handleAuthUrl = ({ url }: { url: string }) => {
+      const session = parseAuthCallbackUrl(url);
+      if (session) void completeProviderSignIn(session.token, session.user);
+    };
+    const subscription = Linking.addEventListener('url', handleAuthUrl);
+    void Linking.getInitialURL().then((url) => {
+      if (url) handleAuthUrl({ url });
+    });
+
+    return () => subscription.remove();
+  }, [completeProviderSignIn]);
 
   useEffect(() => {
     return startNotificationListeners((url) => {
       if (!url) return;
-      if (url.startsWith('http')) {
-        router.push({ pathname: '/web', params: { url } });
+      if (safeWebUrl(url)) {
+        void openExternalUrl(url);
+      } else if (url.startsWith('/')) {
+        router.push(url as Parameters<typeof router.push>[0]);
       } else {
         void Linking.openURL(url);
       }

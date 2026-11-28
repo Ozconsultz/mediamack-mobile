@@ -1,6 +1,4 @@
 import type { ReactNode } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
 import { QueryClient } from '@tanstack/react-query';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -10,6 +8,7 @@ import { AuthProvider } from '@/context/AuthContext';
 import { ServerProvider } from '@/context/ServerContext';
 import { SettingsProvider } from '@/context/SettingsContext';
 import { UpdateProvider } from '@/context/UpdateContext';
+import { mmkvPersister } from '@/lib/mmkv';
 
 const ONE_WEEK = 7 * 24 * 60 * 60 * 1000;
 
@@ -24,7 +23,6 @@ const queryClient = new QueryClient({
   },
 });
 
-const persister = createAsyncStoragePersister({ storage: AsyncStorage });
 
 export function AppProviders({ children }: { children: ReactNode }) {
   return (
@@ -33,7 +31,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
         <PersistQueryClientProvider
           client={queryClient}
           persistOptions={{
-            persister,
+            persister: mmkvPersister,
             maxAge: ONE_WEEK,
             dehydrateOptions: {
               shouldDehydrateQuery: (query) => query.state.status === 'success',

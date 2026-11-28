@@ -1,10 +1,10 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { EAS_PROJECT_ID } from '@/config';
 import { requestData } from './http';
+import { mmkv } from './mmkv';
 import { STORAGE_KEYS, StoredNotification, storeNotification } from './storage';
 
 configureHandler();
@@ -49,7 +49,7 @@ export async function registerForPushNotifications(): Promise<string | null> {
     const token = await Notifications.getExpoPushTokenAsync(
       projectId && !projectId.startsWith('00000000') ? { projectId } : undefined,
     );
-    await AsyncStorage.setItem(STORAGE_KEYS.pushToken, token.data);
+    mmkv.set(STORAGE_KEYS.pushToken, token.data);
     return token.data;
   } catch {
     return null;
@@ -68,7 +68,7 @@ export async function syncPushToken(token: string): Promise<void> {
 
 export async function unregisterPushToken(): Promise<void> {
   try {
-    const token = await AsyncStorage.getItem(STORAGE_KEYS.pushToken);
+    const token = mmkv.getString(STORAGE_KEYS.pushToken);
     if (token) {
       await requestData({
         path: '/mediamack/v1/push/unregister',
@@ -80,7 +80,7 @@ export async function unregisterPushToken(): Promise<void> {
   } catch {
     // Offline or already revoked.
   }
-  await AsyncStorage.removeItem(STORAGE_KEYS.pushToken);
+  mmkv.delete(STORAGE_KEYS.pushToken);
 }
 
 function notificationUrl(data: Record<string, unknown> | undefined): string | undefined {

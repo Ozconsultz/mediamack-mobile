@@ -2,7 +2,7 @@
 
 ![Mediamack banner](assets/banner.png)
 
-A React Native (Expo + TypeScript) client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). It provides native screens for reviews, a native Gistwheel community feed, and mobile extras: offline caching, bookmarks and an optional biometric app lock. Push notifications, in-app registration and native photo uploads are enabled when the optional companion plugin is active.
+A React Native (Expo + TypeScript) client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). It provides WebView-free native screens for articles, reviews and the Gistwheel community feed, plus offline caching, bookmarks and an optional biometric app lock. Push notifications, in-app registration, native photo uploads and unified social/passkey sign-in are enabled when the companion plugins and provider credentials are configured.
 
 The app is built for **direct APK distribution** from the website and third-party stores. Releases are published on GitHub and the app checks the GitHub Releases API for updates at launch.
 
@@ -11,11 +11,15 @@ The app is built for **direct APK distribution** from the website and third-part
 | Layer | Technology |
 | --- | --- |
 | App | Expo SDK 58, React Native 0.88, Expo Router, TypeScript |
-| Data | WordPress REST API (`/wp-json/wp/v2/*`) + Gistwheel APIs (`/wp-json/gistwheel/v1/*`, `/wp-json/buddynext/v1/*`) |
+| Data | WordPress REST API (`/wp-json/wp/v2/*`), Gistwheel APIs (`/wp-json/buddynext/v1/*`) and private bridge (`/wp-json/gistwheel-bridge/v1/*`) |
 | WordPress companion plugin | Optional, private repository: `wp-content/plugins/mediamack-mobile/` on the site |
+| Mobile bridge plugin | Optional, private repository: `wp-content/plugins/gistwheel-mobile-bridge/`; issues SSO tokens and normalizes upstream schemas |
 | Capability detection | Public `/wp-json/` index (`namespaces`, `authentication.application_passwords`) |
-| Auth | Plugin bearer tokens when active; otherwise WordPress Application Passwords via Basic Auth |
-| Offline | TanStack Query cache persisted with AsyncStorage (7 days) |
+| Auth | Plugin bearer tokens, WordPress Application Passwords, bridge SSO tokens, and client scaffolds for Google, LinkedIn, passkey and Telegram |
+| Offline | TanStack Query cache and app state persisted with MMKV (7-day cache) |
+| Lists | `@shopify/flash-list` for all feed, search, saved and notification lists |
+| Article rendering | Sanitized WordPress HTML rendered with `react-native-render-html`; external links use the platform browser |
+| Ads | Clean native `AdSlot` placeholders; no AdSense or WebView ad embeds |
 | Push | `expo-notifications` + Expo Push Service; registration requires the companion plugin |
 | Media | `expo-image-picker` / `expo-camera` → WordPress media library; gated by upload permission |
 | Builds | EAS Build, GitHub Actions, signed APK attached to each GitHub release |
@@ -37,6 +41,19 @@ npx eas-cli build --platform android --profile development
 
 Point the app at another WordPress site by changing `extra.apiBaseUrl` in `app.json`.
 
+### Optional sign-in providers
+
+OAuth/passkey clients are wired but disabled until public environment values are supplied at build time:
+
+```bash
+EXPO_PUBLIC_GOOGLE_CLIENT_ID=...
+EXPO_PUBLIC_LINKEDIN_CLIENT_ID=...
+EXPO_PUBLIC_PASSKEY_URL=https://mediamack.gistwheel.com/...passkey-start
+EXPO_PUBLIC_TELEGRAM_AUTH_URL=https://mediamack.gistwheel.com/...telegram-start
+```
+
+Register `mediamack://auth` as the redirect/handoff URL for each provider. The app also accepts `mediamack://auth?token=...&id=...&username=...` callbacks from server-managed passkey and Telegram flows. Provider secrets and `BRIDGE_SECRET` must stay on the server.
+
 ## WordPress setup
 
 The app works without any server-side changes:
@@ -55,6 +72,15 @@ To enable the full experience, install the optional plugin:
 
 The app detects the plugin at launch from the `/wp-json/` index, so installing it later does not require an APK rebuild.
 
+For unified sign-in and normalized community data, also install the private **Gistwheel Mobile Bridge** plugin:
+
+1. Download `gistwheel-mobile-bridge-*.zip` from `Ozconsultz/gistwheel-mobile-bridge` releases and upload it via **Plugins → Add New → Upload Plugin**.
+2. Activate it, then add `define('BRIDGE_SECRET', '...');` to `wp-config.php` with a long random value.
+3. Confirm `https://mediamack.gistwheel.com/wp-json/gistwheel-bridge/v1/config` returns bridge capabilities.
+4. Add a GitHub token with read access to the private bridge repository in **Settings → Gistwheel Bridge** so WP Admin can check private updates.
+
+The bridge uses internal REST adapters only; it never writes to BuddyNext, Jetonomy or WPMediaVerse tables.
+
 When active, the plugin:
 
 - authenticates bearer tokens on every REST request (`determine_current_user`), so core WordPress and Gistwheel endpoints work with the same token;
@@ -71,7 +97,7 @@ The existing OneSignal web-push plugin on the site is untouched; mobile notifica
 ## Releasing an APK
 
 1. Bump `version` and `android.versionCode` in `app.json`.
-2. Commit and push a tag: `git tag v1.0.0 && git push origin v1.0.0`.
+2. Commit and push a tag: `git tag v1.1.0 && git push origin v1.1.0`.
 3. `build-apk.yml` builds a signed APK with EAS and attaches it to the GitHub release.
 
 Repository secrets required:
@@ -90,12 +116,13 @@ The app code is complete; the remaining items are external credentials:
 | Real EAS project ID | `npx eas-cli init` after authenticating | Replaces the placeholder in `app.json`; also required for push notifications. |
 | Android signing key | EAS generates and stores it on the first cloud build | Keeps sideloaded installs upgradeable. Use the same key for every release. |
 | Plugin updater token | GitHub fine-grained PAT with **Contents: Read-only** on `Ozconsultz/mediamack-mobile-plugin` | Lets WP Admin check and install private plugin releases. Enter it at **Settings → Mediamack Mobile** on the site. |
+| Provider credentials | Google/LinkedIn client IDs, Telegram bot handoff URL, passkey handoff URL and a server-side `/mediamack/v1/auth/social-exchange` signer | Enables the non-email buttons in the unified login screen. Never put client secrets or `BRIDGE_SECRET` in the app. |
 
 Once `EXPO_TOKEN` is available, the remaining release commands are:
 
 ```bash
 npx eas-cli init
-git tag v1.0.0 && git push origin v1.0.0
+git tag v1.1.0 && git push origin v1.1.0
 ```
 
 The `Build signed APK` workflow then builds and attaches the APK to the GitHub release.
@@ -116,6 +143,9 @@ npx eas-cli build --platform android --profile production
 ## Notes
 
 - The **Gistwheel** tab renders the public community feed natively from `buddynext/v1/feed/explore`; the full website remains one tap away.
-- Article bodies are rendered locally with styled HTML and a resize-aware height, so images and embedded content do not get clipped.
+- Article bodies are sanitized and rendered as native views with `react-native-render-html`; no WebView is used anywhere in the app.
+- All five tabs and detail screens share `AppHeader`; avatars use `expo-image`, and lists use `FlashList`.
+- External websites open in the platform browser through the native `/web` handoff screen.
 - Reviews use the existing Gistwheel REST API, including rating summaries, helpful votes and item requests.
-- Bookmarks and notification history are stored on the device; account data stays on the WordPress site.
+- Bookmarks, notification history and the query cache are stored in MMKV; tokens stay in the secure keystore.
+- Ad spaces are native placeholders ready for `react-native-google-mobile-ads`; no AdSense scripts are embedded.

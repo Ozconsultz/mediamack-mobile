@@ -1,8 +1,11 @@
 import { useMemo } from 'react';
-import { FlatList, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { FlashList } from '@shopify/flash-list';
 import { useRouter } from 'expo-router';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { AdSlot } from '@/components/AdSlot';
+import { AppHeader } from '@/components/AppHeader';
 import { ReviewCard } from '@/components/ReviewCard';
 import { Button, EmptyState, ErrorState, LoadingState } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
@@ -34,23 +37,40 @@ export default function ReviewsScreen() {
     staleTime: 24 * 60 * 60 * 1000,
   });
   const authorMap = useMemo(
-    () => new Map((authors.data ?? []).map((entry) => [entry.id, entry.name])),
+    () =>
+      new Map(
+        (authors.data ?? []).map((entry) => [
+          entry.id,
+          {
+            name: entry.name,
+            avatar:
+              entry.avatar_urls?.['96'] ?? entry.avatar_urls?.['48'] ?? entry.avatar_urls?.['24'],
+          },
+        ]),
+      ),
     [authors.data],
   );
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <FlatList
+      <FlashList
         data={items}
         keyExtractor={(item) => String(item.id)}
         renderItem={({ item }) => (
-          <ReviewCard review={item} authorName={authorMap.get(item.user_id)} />
+          <ReviewCard
+            review={item}
+            authorName={authorMap.get(item.user_id)?.name}
+            authorAvatar={authorMap.get(item.user_id)?.avatar}
+          />
         )}
         contentContainerStyle={styles.content}
         ListHeaderComponent={
-          <View style={styles.header}>
-            <Text style={styles.title}>Community reviews</Text>
-            <Text style={styles.subtitle}>Real experiences from the Mediamack community.</Text>
+          <View>
+            <AppHeader
+              title="Community reviews"
+              subtitle="Real experiences from the Mediamack community."
+            />
+            <AdSlot height={64} />
             <Button
               title="Write a review"
               onPress={() =>
@@ -92,8 +112,5 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: theme.background },
     content: { paddingHorizontal: spacing.md, paddingBottom: spacing.xl },
-    header: { paddingTop: spacing.lg, paddingBottom: spacing.md, gap: spacing.sm },
-    title: { color: theme.text, fontSize: 26, fontWeight: '800' },
-    subtitle: { color: theme.textMuted, fontSize: 14, marginBottom: spacing.sm },
   });
 }

@@ -1,11 +1,14 @@
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { FlashList } from '@shopify/flash-list';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
 import { useInfiniteQuery } from '@tanstack/react-query';
+import { AppHeader } from '@/components/AppHeader';
+import { Avatar } from '@/components/Avatar';
 import { Button, EmptyState, ErrorState, LoadingState } from '@/components/ui';
 import { QUERY_KEYS } from '@/config';
+import { openExternalUrl } from '@/lib/browser';
 import {
   GISTWHEEL_SITE_URL,
   getGistwheelFeed,
@@ -16,7 +19,6 @@ import { radius, spacing, useAppTheme } from '@/theme';
 
 export default function GistwheelScreen() {
   const theme = useAppTheme();
-  const router = useRouter();
   const styles = makeStyles(theme);
 
   const feed = useInfiniteQuery({
@@ -35,7 +37,7 @@ export default function GistwheelScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <FlatList
+      <FlashList
         data={items}
         keyExtractor={(item) => String(item.id)}
         renderItem={({ item }) => <FeedCard item={item} />}
@@ -43,20 +45,20 @@ export default function GistwheelScreen() {
         showsVerticalScrollIndicator={false}
         ListHeaderComponent={
           <View>
-            <View style={styles.header}>
-              <View>
-                <Text style={styles.title}>Gistwheel</Text>
-                <Text style={styles.subtitle}>Live community conversations</Text>
-              </View>
-              <Pressable
-                onPress={() => router.push({ pathname: '/web', params: { url: GISTWHEEL_SITE_URL } })}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel="Open full Gistwheel website"
-              >
-                <Ionicons name="open-outline" size={21} color={theme.text} />
-              </Pressable>
-            </View>
+            <AppHeader
+              title="Gistwheel"
+              subtitle="Live community conversations"
+              actions={
+                <Pressable
+                  onPress={() => void openExternalUrl(GISTWHEEL_SITE_URL)}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Open full Gistwheel website"
+                >
+                  <Ionicons name="open-outline" size={21} color={theme.text} />
+                </Pressable>
+              }
+            />
 
             <View style={styles.hero}>
               <View style={styles.heroCopy}>
@@ -107,7 +109,6 @@ export default function GistwheelScreen() {
 
 function FeedCard({ item }: { item: GistwheelFeedItem }) {
   const theme = useAppTheme();
-  const router = useRouter();
   const styles = makeStyles(theme);
 
   const meta = item.link_meta ?? {};
@@ -123,16 +124,13 @@ function FeedCard({ item }: { item: GistwheelFeedItem }) {
     : 'Discussion';
 
   const open = () => {
-    if (!url) return;
-    router.push({ pathname: '/web', params: { url } });
+    if (url) void openExternalUrl(url);
   };
 
   return (
     <View style={styles.card}>
       <View style={styles.cardTop}>
-        <View style={styles.avatar}>
-          <Text style={styles.avatarText}>{initials(authorName)}</Text>
-        </View>
+        <Avatar name={authorName} uri={item.author?.avatar_url} size={36} />
         <View style={styles.authorBlock}>
           <Text style={styles.author} numberOfLines={1}>
             {authorName}
@@ -201,13 +199,6 @@ function resolveImage(value?: string): string | undefined {
   return `${GISTWHEEL_SITE_URL}${value.startsWith('/') ? '' : '/'}${value}`;
 }
 
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/);
-  const first = parts[0]?.[0] ?? 'G';
-  const last = parts.length > 1 ? parts[parts.length - 1]?.[0] ?? '' : '';
-  return `${first}${last}`.toUpperCase();
-}
-
 function relativeTime(value?: string): string {
   if (!value) return 'recently';
   const source = value.includes('T') ? value : `${value.replace(' ', 'T')}Z`;
@@ -234,15 +225,6 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: theme.background },
     content: { paddingHorizontal: spacing.md, paddingBottom: spacing.xl },
-    header: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      paddingTop: spacing.sm,
-      paddingBottom: spacing.md,
-    },
-    title: { color: theme.text, fontSize: 22, fontWeight: '800' },
-    subtitle: { color: theme.textMuted, fontSize: 12, marginTop: 2 },
     hero: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -278,15 +260,6 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
       elevation: 2,
     },
     cardTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-    avatar: {
-      width: 38,
-      height: 38,
-      borderRadius: 19,
-      backgroundColor: theme.community,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    avatarText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
     authorBlock: { flex: 1 },
     author: { color: theme.text, fontSize: 14, fontWeight: '700' },
     time: { color: theme.textMuted, fontSize: 11, marginTop: 2 },
