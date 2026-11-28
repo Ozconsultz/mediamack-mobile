@@ -11,37 +11,35 @@ WebBrowser.maybeCompleteAuthSession();
 export type UnifiedAuthProvider = 'email' | 'passkey' | 'google' | 'linkedin' | 'telegram';
 export type OAuthProvider = 'google' | 'linkedin';
 
-export const OAUTH_DISCOVERY: Record<
-  OAuthProvider,
-  { authorizationEndpoint: string; tokenEndpoint: string }
-> = {
-  google: {
-    authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
-    tokenEndpoint: 'https://oauth2.googleapis.com/token',
-  },
-  linkedin: {
-    authorizationEndpoint: 'https://www.linkedin.com/oauth/v2/authorization',
-    tokenEndpoint: 'https://www.linkedin.com/oauth/v2/accessToken',
-  },
-};
-
-export const OAUTH_SCOPES: Record<OAuthProvider, string[]> = {
-  google: ['openid', 'email', 'profile'],
-  linkedin: ['openid', 'profile', 'email'],
-};
-
-export const OAUTH_CLIENT_IDS: Record<OAuthProvider, string> = {
-  google: process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID ?? '',
-  linkedin: process.env.EXPO_PUBLIC_LINKEDIN_CLIENT_ID ?? '',
-};
-
+/**
+ * Completion URL watched by the browser session. The provider itself is sent
+ * to the website's already-registered web callback by the server, so this
+ * custom scheme is never registered with Google or LinkedIn.
+ */
 export const OAUTH_REDIRECT_URI = makeRedirectUri({ scheme: 'mediamack', path: 'auth' });
 
 export function isProviderConfigured(provider: UnifiedAuthProvider): boolean {
   if (provider === 'email') return true;
-  if (provider === 'google' || provider === 'linkedin') return Boolean(OAUTH_CLIENT_IDS[provider]);
+  // OAuth availability is decided by the server config, not by build-time env.
+  if (provider === 'google' || provider === 'linkedin') return true;
   if (provider === 'passkey') return Boolean(process.env.EXPO_PUBLIC_PASSKEY_URL);
   return Boolean(process.env.EXPO_PUBLIC_TELEGRAM_AUTH_URL);
+}
+
+/**
+ * Asks the site to create a one-time OAuth request using its registered
+ * callback URL. The returned URL must be opened in the platform browser.
+ */
+export async function startSocialAuth(provider: OAuthProvider): Promise<string> {
+  const result = await requestData<{ authorizationUrl?: string }>({
+    path: '/mediamack/v1/auth/social-start',
+    method: 'POST',
+    body: { provider },
+  });
+  if (!result.authorizationUrl) {
+    throw new Error('The site did not return a sign-in URL. Please try again.');
+  }
+  return result.authorizationUrl;
 }
 
 /** Opens a server-managed passkey or Telegram handoff in the platform browser. */
@@ -117,22 +115,41 @@ function normalizeUser(value: Record<string, unknown>): AppUser {
   };
 }
 
+export interface AuthCallbackResult {
+  token?: string;
+  refreshToken?: string;
+  user?: AppUser;
+  mode?: AuthMode;
+  error?: string;
+  message?: string;
+}
+
 /**
- * Parses `mediamack://auth?token=...&id=...&username=...` redirects used by
- * server-managed passkey and Telegram handoffs.
+ * Parses `mediamack://auth?...` redirects from server-managed sign-ins.
+ * The server callback can return either a plugin token session (`mode=token`)
+ * or a bridge token session (`mode=bridge`), plus safe error details.
  */
-export function parseAuthCallbackUrl(url: string): { token: string; user: AppUser } | null {
+export function parseAuthCallbackUrl(url: string): AuthCallbackResult | null {
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== 'mediamack:') return null;
     if (parsed.host !== 'auth' && parsed.pathname !== '/auth') return null;
 
-    const token = parsed.searchParams.get('token');
+    const error = parsed.searchParams.get('error');
+    if (error) {
+      return {
+        error,
+        message: parsed.searchParams.get('message') ?? undefined,
+      };
+    }
+
+    const token = parsed.searchParams.get('token') ?? '';
     const id = Number(parsed.searchParams.get('id'));
     if (!token || !Number.isFinite(id) || id <= 0) return null;
 
     return {
       token,
+      refreshToken: parsed.searchParams.get('refreshToken') ?? '',
       user: normalizeUser({
         id,
         username: parsed.searchParams.get('username') ?? '',
@@ -140,6 +157,7 @@ export function parseAuthCallbackUrl(url: string): { token: string; user: AppUse
         displayName: parsed.searchParams.get('displayName') ?? '',
         avatarUrl: parsed.searchParams.get('avatarUrl') ?? '',
       }),
+      mode: parsed.searchParams.get('mode') === 'token' ? 'token' : 'bridge',
     };
   } catch {
     return null;

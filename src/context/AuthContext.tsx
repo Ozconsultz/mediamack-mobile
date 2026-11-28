@@ -9,7 +9,7 @@ import {
   upgradeBridgeSession,
 } from '@/lib/auth';
 import { useServer } from './ServerContext';
-import { saveBridgeToken, type AuthMode } from '@/lib/token';
+import { saveBridgeToken, saveTokens, type AuthMode } from '@/lib/token';
 import type { AppUser } from '@/lib/types';
 import { exchangeUnifiedAuth, type UnifiedAuthProvider } from '@/lib/unifiedAuth';
 
@@ -22,7 +22,12 @@ interface AuthContextValue {
     provider: UnifiedAuthProvider,
     credential?: string | Record<string, unknown>,
   ) => Promise<void>;
-  completeProviderSignIn: (token: string, user: AppUser) => Promise<void>;
+  completeProviderSignIn: (
+    token: string,
+    user: AppUser,
+    mode?: AuthMode,
+    refreshToken?: string,
+  ) => Promise<void>;
   completeSession: (user: AppUser, mode?: AuthMode) => void;
   signUp: (input: { username: string; email: string; password: string }) => Promise<void>;
   signOut: () => Promise<void>;
@@ -83,11 +88,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const completeProviderSignIn = useCallback(async (token: string, user: AppUser) => {
-    await saveBridgeToken(token);
-    setUser(user);
-    setMode('bridge');
-  }, []);
+  const completeProviderSignIn = useCallback(
+    async (
+      token: string,
+      user: AppUser,
+      nextMode: AuthMode = 'bridge',
+      refreshToken = '',
+    ) => {
+      // Server-managed OAuth returns a plugin token so reviews keep working;
+      // older handoffs returned a bridge token directly.
+      if (nextMode === 'token') {
+        await saveTokens(token, refreshToken);
+      } else {
+        await saveBridgeToken(token);
+      }
+      setUser(user);
+      setMode(nextMode);
+      if (nextMode === 'token') void upgradeBridgeSession();
+    },
+    [],
+  );
 
   const completeSession = useCallback((nextUser: AppUser, nextMode: AuthMode = 'token') => {
     setUser(nextUser);

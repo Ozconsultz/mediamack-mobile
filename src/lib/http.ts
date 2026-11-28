@@ -6,6 +6,7 @@ import {
   getBridgeToken,
   getBasicAuthorizationHeader,
   getRefreshToken,
+  saveBridgeSessionToken,
   saveTokens,
 } from './token';
 
@@ -26,13 +27,17 @@ export class ApiError extends Error {
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export interface RequestOptions {
-  /** Path relative to /wp-json, e.g. `/wp/v2/posts`. */
+  /** Path relative to the API root, e.g. `/wp/v2/posts`. */
   path: string;
   method?: Method;
   query?: Record<string, string | number | boolean | undefined | null>;
   body?: unknown;
-  /** Attach plugin bearer tokens or Basic app-password credentials; refresh bearer tokens on 401. */
+  /** Attach credentials; refresh plugin bearer tokens on 401. */
   auth?: boolean;
+  /** Override the API root, for example for the Gistwheel site. */
+  baseUrl?: string;
+  /** Force a bridge token header instead of sending the Mediamack plugin token. */
+  authStrategy?: 'auto' | 'plugin' | 'bridge';
   signal?: AbortSignal;
   timeoutMs?: number;
 }
@@ -43,8 +48,12 @@ export interface ApiResponse<T> {
   status: number;
 }
 
-function buildUrl(path: string, query?: RequestOptions['query']): string {
-  const url = `${API_ROOT}${path.startsWith('/') ? path : `/${path}`}`;
+function buildUrl(
+  path: string,
+  query?: RequestOptions['query'],
+  baseUrl: string = API_ROOT,
+): string {
+  const url = `${baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
   if (!query) return url;
 
   const params = new URLSearchParams();
@@ -114,12 +123,47 @@ async function refreshAccessToken(): Promise<boolean> {
   }
 }
 
+/**
+ * Requests a fresh Gistwheel SSO token using the current Mediamack session.
+ * Bridge tokens are short-lived, so a 401 should not require an app restart.
+ */
+async function refreshBridgeToken(): Promise<boolean> {
+  if ((await getAuthMode()) !== 'token') return false;
+
+  const call = (token: string) =>
+    fetch(buildUrl('/mediamack/v1/auth/bridge-token'), {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: '{}',
+    });
+
+  let access = await getAccessToken();
+  if (!access) return false;
+
+  let response = await call(access);
+  if (response.status === 401 && (await refreshAccessToken())) {
+    access = await getAccessToken();
+    if (!access) return false;
+    response = await call(access);
+  }
+  if (!response.ok) return false;
+
+  const payload = (await parseBody(response)) as { token?: string };
+  if (!payload?.token) return false;
+  await saveBridgeSessionToken(payload.token);
+  return true;
+}
+
 /** Performs a single HTTP request without refresh/retry logic. */
 async function fetchOnce<T>(
   options: RequestOptions,
   authHeaders?: Record<string, string>,
 ): Promise<ApiResponse<T>> {
-  const { path, method = 'GET', query, body, signal, timeoutMs = 20000 } = options;
+  const { path, method = 'GET', query, body, baseUrl, signal, timeoutMs = 20000 } = options;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const onAbort = () => controller.abort();
@@ -131,7 +175,7 @@ async function fetchOnce<T>(
   if (authHeaders) Object.assign(headers, authHeaders);
 
   try {
-    const response = await fetch(buildUrl(path, query), {
+    const response = await fetch(buildUrl(path, query, baseUrl), {
       method,
       headers,
       body: body === undefined ? undefined : isFormData ? body : JSON.stringify(body),
@@ -155,6 +199,24 @@ async function fetchOnce<T>(
 
 /** Public API request. Attaches auth when requested and refreshes expired bearer tokens once. */
 export async function request<T>(options: RequestOptions): Promise<ApiResponse<T>> {
+  // Gistwheel bridge routes live on gistwheel.com and accept only bridge
+  // tokens. Never send a Mediamack plugin token to another site.
+  if (options.auth && options.authStrategy === 'bridge') {
+    const bridgeToken = await getBridgeToken();
+    const headers = bridgeToken ? { 'X-Gistwheel-Bridge-Token': bridgeToken } : undefined;
+    try {
+      return await fetchOnce<T>(options, headers);
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 401) throw error;
+      if (!(await refreshBridgeToken())) throw error;
+      const refreshed = await getBridgeToken();
+      return fetchOnce<T>(
+        options,
+        refreshed ? { 'X-Gistwheel-Bridge-Token': refreshed } : undefined,
+      );
+    }
+  }
+
   const mode = options.auth ? await getAuthMode() : null;
   let authHeaders: Record<string, string> | undefined;
 

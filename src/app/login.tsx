@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState, type ComponentProps } from 'react';
+import { useState, type ComponentProps } from 'react';
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { ResponseType, useAuthRequest } from 'expo-auth-session';
+import * as WebBrowser from 'expo-web-browser';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { AppHeader } from '@/components/AppHeader';
 import { Button } from '@/components/ui';
@@ -13,12 +13,11 @@ import { ApiError } from '@/lib/http';
 import {
   isProviderConfigured,
   labelFor,
-  OAUTH_CLIENT_IDS,
-  OAUTH_DISCOVERY,
   OAUTH_REDIRECT_URI,
-  OAUTH_SCOPES,
+  parseAuthCallbackUrl,
   requestEmailOtp,
   startProviderHandoff,
+  startSocialAuth,
   verifyEmailOtp,
   type OAuthProvider,
   type UnifiedAuthProvider,
@@ -28,7 +27,7 @@ import { radius, spacing, useAppTheme } from '@/theme';
 export default function LoginScreen() {
   const params = useLocalSearchParams<{ next?: string }>();
   const router = useRouter();
-  const { signIn, signInWithProvider, completeSession } = useAuth();
+  const { signIn, completeSession, completeProviderSignIn } = useAuth();
   const { capabilities, loading: detecting } = useServer();
   const theme = useAppTheme();
   const [identifier, setIdentifier] = useState('');
@@ -42,78 +41,12 @@ export default function LoginScreen() {
   const tokenMode = capabilities.tokenAuth;
   const next = decode(params.next);
   const remoteAuth = capabilities.config?.auth;
-  const googleClientId = remoteAuth?.google?.clientId || OAUTH_CLIENT_IDS.google;
-  const linkedinClientId = remoteAuth?.linkedin?.clientId || OAUTH_CLIENT_IDS.linkedin;
   const providerReady = (provider: UnifiedAuthProvider) => {
     const flag = capabilities.config?.features?.[provider];
     if (typeof flag === 'boolean') return flag;
     return isProviderConfigured(provider);
   };
   const otpReady = capabilities.config?.features?.otp ?? true;
-
-  const [googleRequest, googleResponse, promptGoogle] = useAuthRequest(
-    {
-      clientId: googleClientId || 'unconfigured',
-      redirectUri: OAUTH_REDIRECT_URI,
-      scopes: OAUTH_SCOPES.google,
-      responseType: ResponseType.Code,
-      usePKCE: true,
-    },
-    OAUTH_DISCOVERY.google,
-  );
-  const [linkedinRequest, linkedinResponse, promptLinkedin] = useAuthRequest(
-    {
-      clientId: linkedinClientId || 'unconfigured',
-      redirectUri: OAUTH_REDIRECT_URI,
-      scopes: OAUTH_SCOPES.linkedin,
-      responseType: ResponseType.Code,
-      usePKCE: false,
-    },
-    OAUTH_DISCOVERY.linkedin,
-  );
-
-  const finishProvider = useCallback(
-    async (provider: UnifiedAuthProvider, credential?: string | Record<string, unknown>) => {
-      setBusy(true);
-      try {
-        await signInWithProvider(provider, credential);
-        router.replace(next || '/(tabs)/profile');
-      } catch (error) {
-        Alert.alert(
-          `${labelFor(provider)} sign in failed`,
-          error instanceof ApiError || error instanceof Error
-            ? error.message
-            : 'Please try again.',
-        );
-      } finally {
-        setBusy(false);
-      }
-    },
-    [next, router, signInWithProvider],
-  );
-
-  useEffect(() => {
-    if (googleResponse?.type !== 'success') return;
-    const code = googleResponse.params.code;
-    if (code) {
-      void finishProvider('google', {
-        code,
-        codeVerifier: googleRequest?.codeVerifier ?? null,
-        redirectUri: OAUTH_REDIRECT_URI,
-      });
-    }
-  }, [googleResponse, googleRequest?.codeVerifier, finishProvider]);
-
-  useEffect(() => {
-    if (linkedinResponse?.type !== 'success') return;
-    const code = linkedinResponse.params.code;
-    if (code) {
-      void finishProvider('linkedin', {
-        code,
-        redirectUri: OAUTH_REDIRECT_URI,
-      });
-    }
-  }, [linkedinResponse, linkedinRequest, finishProvider]);
 
   const submit = async () => {
     if (!identifier.trim() || !password) {
@@ -193,15 +126,59 @@ export default function LoginScreen() {
     }
   };
 
-  const startOAuth = (provider: OAuthProvider) => {
-    if (!isProviderConfigured(provider)) {
+  const startOAuth = async (provider: OAuthProvider) => {
+    if (!providerReady(provider)) {
       Alert.alert(
-        `${labelFor(provider)} not configured`,
-        `Add the ${labelFor(provider)} client ID to your build environment to enable this option.`,
+        `${labelFor(provider)} not available`,
+        `This provider is not enabled on the Mediamack website.`,
       );
       return;
     }
-    (provider === 'google' ? promptGoogle : promptLinkedin)();
+
+    setBusy(true);
+    try {
+      const authorizationUrl = await startSocialAuth(provider);
+      const result = await WebBrowser.openAuthSessionAsync(authorizationUrl, OAUTH_REDIRECT_URI);
+      if (result.type !== 'success') return;
+
+      const callback = parseAuthCallbackUrl(result.url);
+      if (!callback) {
+        Alert.alert(
+          `${labelFor(provider)} sign in failed`,
+          'The sign-in response could not be read. Please try again.',
+        );
+        return;
+      }
+      if (callback.error) {
+        Alert.alert(
+          `${labelFor(provider)} sign in failed`,
+          callback.message ?? 'Please try again.',
+        );
+        return;
+      }
+      if (!callback.token || !callback.user) {
+        Alert.alert(
+          `${labelFor(provider)} sign in failed`,
+          'The site did not return a signed-in session. Please try again.',
+        );
+        return;
+      }
+
+      await completeProviderSignIn(
+        callback.token,
+        callback.user,
+        callback.mode ?? 'token',
+        callback.refreshToken ?? '',
+      );
+      router.replace(next || '/(tabs)/profile');
+    } catch (error) {
+      Alert.alert(
+        `${labelFor(provider)} sign in failed`,
+        error instanceof Error ? error.message : 'Please try again.',
+      );
+    } finally {
+      setBusy(false);
+    }
   };
 
   const anyProviderConfigured =

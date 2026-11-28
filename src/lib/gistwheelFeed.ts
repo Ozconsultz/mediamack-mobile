@@ -1,7 +1,7 @@
 /** Public community feed from gistwheel.com. */
 
 export const GISTWHEEL_SITE_URL = 'https://gistwheel.com';
-const GISTWHEEL_API_ROOT = `${GISTWHEEL_SITE_URL}/wp-json`;
+export const GISTWHEEL_API_ROOT = `${GISTWHEEL_SITE_URL}/wp-json`;
 
 export interface GistwheelFeedLinkMeta {
   title?: string;

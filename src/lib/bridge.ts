@@ -1,5 +1,6 @@
 /** Typed access to the private Gistwheel bridge REST API. */
 
+import { GISTWHEEL_API_ROOT } from './gistwheelFeed';
 import { requestData } from './http';
 
 const NS = '/gistwheel-bridge/v1';
@@ -59,6 +60,8 @@ export interface BridgeMessagePage {
 export async function getBridgeThreads(signal?: AbortSignal): Promise<BridgeThreadPage> {
   const payload = await requestData<Collection<BridgeThread>>({
     path: `${NS}/messages/threads`,
+    baseUrl: GISTWHEEL_API_ROOT,
+    authStrategy: 'bridge',
     query: { tab: 'all', per_page: 30 },
     auth: true,
     signal,
@@ -77,6 +80,8 @@ export async function getBridgeThread(
 ): Promise<BridgeMessagePage> {
   const payload = await requestData<Collection<BridgeMessage>>({
     path: `${NS}/messages/threads/${id}`,
+    baseUrl: GISTWHEEL_API_ROOT,
+    authStrategy: 'bridge',
     query: { before, per_page: 30 },
     auth: true,
     signal,
@@ -95,6 +100,8 @@ export async function sendBridgeMessage(input: {
 }): Promise<void> {
   await requestData({
     path: `${NS}/messages/send`,
+    baseUrl: GISTWHEEL_API_ROOT,
+    authStrategy: 'bridge',
     method: 'POST',
     auth: true,
     body: {

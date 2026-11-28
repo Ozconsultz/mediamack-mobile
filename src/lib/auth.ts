@@ -1,3 +1,4 @@
+import { GISTWHEEL_API_ROOT } from './gistwheelFeed';
 import { requestData } from './http';
 import {
   clearTokens,
@@ -97,7 +98,12 @@ export async function fetchBridgeUser(): Promise<AppUser> {
     username?: string;
     roles?: string[];
     avatarUrl?: string;
-  }>({ path: `${BRIDGE_NS}/me`, auth: true });
+  }>({
+    path: `${BRIDGE_NS}/me`,
+    baseUrl: GISTWHEEL_API_ROOT,
+    authStrategy: 'bridge',
+    auth: true,
+  });
   const username = me.username ?? '';
 
   return {

@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Linking } from 'react-native';
+import { Alert, Linking } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { LockOverlay } from '@/components/LockOverlay';
 import { OfflineBanner } from '@/components/OfflineBanner';
@@ -19,7 +19,18 @@ function RootNavigator() {
   useEffect(() => {
     const handleAuthUrl = ({ url }: { url: string }) => {
       const session = parseAuthCallbackUrl(url);
-      if (session) void completeProviderSignIn(session.token, session.user);
+      if (!session) return;
+      if (session.error) {
+        Alert.alert('Sign in failed', session.message ?? 'Please try again.');
+        return;
+      }
+      if (!session.token || !session.user) return;
+      void completeProviderSignIn(
+        session.token,
+        session.user,
+        session.mode ?? 'token',
+        session.refreshToken ?? '',
+      );
     };
     const subscription = Linking.addEventListener('url', handleAuthUrl);
     void Linking.getInitialURL().then((url) => {
