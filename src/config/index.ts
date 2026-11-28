@@ -1,3 +1,4 @@
+import * as Application from 'expo-application';
 import Constants from 'expo-constants';
 
 type Extra = {
@@ -20,7 +21,9 @@ export const GITHUB_REPO = extra.githubRepo ?? 'Ozconsultz/mediamack-mobile';
 /** EAS project id (set after `eas init`). */
 export const EAS_PROJECT_ID = extra.eas?.projectId ?? '';
 
-export const APP_VERSION = Constants.expoConfig?.version ?? '1.0.0';
+/** Prefer the installed native versionName; fall back to the Expo config in Expo Go/web. */
+export const APP_VERSION =
+  Application.nativeApplicationVersion ?? Constants.expoConfig?.version ?? '1.0.0';
 export const APP_NAME = Constants.expoConfig?.name ?? 'Mediamack';
 
 export const QUERY_KEYS = {

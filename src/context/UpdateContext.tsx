@@ -50,65 +50,72 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState('');
   const [downloaded, setDownloaded] = useState(false);
   const [visible, setVisible] = useState(false);
-  const busyRef = useRef(false);
   const apkRef = useRef<DownloadedApk | null>(null);
   const launchCheckedRef = useRef(false);
+  /** Reuse an in-flight check so a manual tap never reports a false "up to date". */
+  const inFlightRef = useRef<Promise<UpdateCheckResult> | null>(null);
 
   const check = useCallback(
-    async (options?: { automatic?: boolean }): Promise<UpdateCheckResult> => {
-      if (busyRef.current) return 'up-to-date';
-      busyRef.current = true;
-      setVisible(true);
-      setError('');
-      setProgress(0);
-      setStatus('checking');
+    (options?: { automatic?: boolean }): Promise<UpdateCheckResult> => {
+      if (inFlightRef.current) return inFlightRef.current;
 
-      try {
-        const latest = await getLatestRelease();
-        if (!latest) {
-          setVisible(false);
-          setStatus('idle');
+      const run = async (): Promise<UpdateCheckResult> => {
+        setVisible(true);
+        setError('');
+        setProgress(0);
+        setStatus('checking');
+
+        try {
+          const latest = await getLatestRelease();
+          if (!latest) {
+            setVisible(false);
+            setStatus('idle');
+            return 'offline';
+          }
+          if (!isNewerVersion(latest.version) || !latest.apkUrl) {
+            setRelease(null);
+            setVisible(false);
+            setStatus('idle');
+            return 'up-to-date';
+          }
+
+          const state = await getUpdateState();
+          if (options?.automatic && state.dismissedVersion === latest.version) {
+            setRelease(null);
+            setVisible(false);
+            setStatus('idle');
+            return 'dismissed';
+          }
+
+          setRelease(latest);
+          await saveUpdateState({
+            lastCheckedAt: new Date().toISOString(),
+            lastSeenVersion: latest.version,
+          });
+
+          if (settings.autoUpdateEnabled) {
+            setStatus('downloading');
+            const apk = await downloadApk(latest.apkUrl, setProgress, latest.apkSize);
+            apkRef.current = apk;
+            setDownloaded(true);
+          } else {
+            apkRef.current = null;
+            setDownloaded(false);
+          }
+          setStatus('ready');
+          return 'update';
+        } catch (caught) {
+          setError(caught instanceof Error ? caught.message : 'The update could not be prepared.');
+          setStatus('error');
           return 'offline';
         }
-        if (!isNewerVersion(latest.version) || !latest.apkUrl) {
-          setRelease(null);
-          setVisible(false);
-          setStatus('idle');
-          return 'up-to-date';
-        }
+      };
 
-        const state = await getUpdateState();
-        if (options?.automatic && state.dismissedVersion === latest.version) {
-          setRelease(null);
-          setVisible(false);
-          setStatus('idle');
-          return 'dismissed';
-        }
-
-        setRelease(latest);
-        await saveUpdateState({
-          lastCheckedAt: new Date().toISOString(),
-          lastSeenVersion: latest.version,
-        });
-
-        if (settings.autoUpdateEnabled) {
-          setStatus('downloading');
-          const apk = await downloadApk(latest.apkUrl, setProgress, latest.apkSize);
-          apkRef.current = apk;
-          setDownloaded(true);
-        } else {
-          apkRef.current = null;
-          setDownloaded(false);
-        }
-        setStatus('ready');
-        return 'update';
-      } catch (caught) {
-        setError(caught instanceof Error ? caught.message : 'The update could not be prepared.');
-        setStatus('error');
-        return 'offline';
-      } finally {
-        busyRef.current = false;
-      }
+      const promise = run().finally(() => {
+        inFlightRef.current = null;
+      });
+      inFlightRef.current = promise;
+      return promise;
     },
     [settings.autoUpdateEnabled],
   );

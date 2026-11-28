@@ -19,7 +19,7 @@ export async function getLatestRelease(): Promise<GithubRelease | null> {
   if (Platform.OS !== 'android') return null;
   try {
     const response = await fetch(
-      `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`,
+      `https://api.github.com/repos/${GITHUB_REPO}/releases/latest?t=${Date.now()}`,
       {
         headers: {
           Accept: 'application/vnd.github+json',
