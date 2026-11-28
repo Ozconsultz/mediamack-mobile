@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -10,6 +10,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useServer } from '@/context/ServerContext';
 import { APP_VERSION, SITE_URL } from '@/config';
 import { useUpdate } from '@/context/UpdateContext';
+import { openExternalUrl } from '@/lib/browser';
 import { spacing, useAppTheme } from '@/theme';
 
 export default function ProfileScreen() {
@@ -61,7 +62,7 @@ export default function ProfileScreen() {
                 onPress={() =>
                   capabilities.registration
                     ? router.push('/register')
-                    : void Linking.openURL(`${SITE_URL}/wp-login.php?action=register`)
+                    : void openExternalUrl(`${SITE_URL}/wp-login.php?action=register`)
                 }
               />
             </>
@@ -78,6 +79,7 @@ export default function ProfileScreen() {
             }
           />
           <Row icon="notifications-outline" label="Notifications" onPress={() => router.push('/notifications')} />
+          <Row icon="help-buoy-outline" label="Review requests" onPress={() => router.push('/requests')} />
         </Card>
 
         <Text style={styles.section}>App</Text>

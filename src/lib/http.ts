@@ -1,4 +1,5 @@
 import { API_ROOT } from '@/config';
+import { GISTWHEEL_API_ROOT } from './gistwheelFeed';
 import {
   clearTokens,
   getAccessToken,
@@ -92,7 +93,17 @@ function errorCode(payload: unknown): string | undefined {
   return undefined;
 }
 
-async function refreshAccessToken(): Promise<boolean> {
+/** Bridge failures must never wipe the plugin session that can mint a new token. */
+function bridgeTokenExpired(cause?: ApiError): ApiError {
+  return new ApiError(
+    'Your community session has expired. Sign in again to continue.',
+    401,
+    'gmb_bridge_token_expired',
+    cause?.payload,
+  );
+}
+
+async function refreshAccessToken(clearOnFailure = true): Promise<boolean> {
   const mode = await getAuthMode();
   if (mode === 'basic' || mode === 'bridge') return false;
   const refreshToken = await getRefreshToken();
@@ -108,7 +119,7 @@ async function refreshAccessToken(): Promise<boolean> {
       body: JSON.stringify({ refreshToken }),
     });
     if (!response.ok) {
-      await clearTokens();
+      if (clearOnFailure) await clearTokens();
       return false;
     }
     const payload = (await parseBody(response)) as {
@@ -145,7 +156,7 @@ async function refreshBridgeToken(): Promise<boolean> {
   if (!access) return false;
 
   let response = await call(access);
-  if (response.status === 401 && (await refreshAccessToken())) {
+  if (response.status === 401 && (await refreshAccessToken(false))) {
     access = await getAccessToken();
     if (!access) return false;
     response = await call(access);
@@ -197,23 +208,42 @@ async function fetchOnce<T>(
   }
 }
 
-/** Public API request. Attaches auth when requested and refreshes expired bearer tokens once. */
+/** Public API request. Attaches auth when requested and refreshes expired tokens once. */
 export async function request<T>(options: RequestOptions): Promise<ApiResponse<T>> {
   // Gistwheel bridge routes live on gistwheel.com and accept only bridge
-  // tokens. Never send a Mediamack plugin token to another site.
-  if (options.auth && options.authStrategy === 'bridge') {
+  // tokens. Never send a Mediamack plugin token to another site, and never
+  // send a bridge token to a Mediamack plugin route.
+  const bridgeTarget =
+    options.auth &&
+    options.authStrategy !== 'plugin' &&
+    (options.authStrategy === 'bridge' ||
+      (options.baseUrl ?? API_ROOT) === GISTWHEEL_API_ROOT ||
+      options.path.startsWith('/gistwheel-bridge/'));
+
+  if (bridgeTarget) {
     const bridgeToken = await getBridgeToken();
     const headers = bridgeToken ? { 'X-Gistwheel-Bridge-Token': bridgeToken } : undefined;
     try {
       return await fetchOnce<T>(options, headers);
-    } catch (error) {
-      if (!(error instanceof ApiError) || error.status !== 401) throw error;
-      if (!(await refreshBridgeToken())) throw error;
-      const refreshed = await getBridgeToken();
-      return fetchOnce<T>(
-        options,
-        refreshed ? { 'X-Gistwheel-Bridge-Token': refreshed } : undefined,
-      );
+    } catch (firstError) {
+      if (!(firstError instanceof ApiError) || firstError.status !== 401) throw firstError;
+      let refreshed = false;
+      try {
+        refreshed = await refreshBridgeToken();
+      } catch {
+        refreshed = false;
+      }
+      if (!refreshed) throw bridgeTokenExpired(firstError);
+      const token = await getBridgeToken();
+      if (!token) throw bridgeTokenExpired(firstError);
+      try {
+        return await fetchOnce<T>(options, { 'X-Gistwheel-Bridge-Token': token });
+      } catch (secondError) {
+        if (secondError instanceof ApiError && secondError.status === 401) {
+          throw bridgeTokenExpired(secondError);
+        }
+        throw secondError;
+      }
     }
   }
 
@@ -223,25 +253,13 @@ export async function request<T>(options: RequestOptions): Promise<ApiResponse<T
   if (options.auth && mode === 'basic') {
     const basic = await getBasicAuthorizationHeader();
     if (basic) authHeaders = { Authorization: basic };
-  } else if (options.auth && (mode === 'token' || mode === 'bridge')) {
+  } else if (options.auth && mode === 'token') {
     const token = await getAccessToken();
-    if (token) {
-      authHeaders =
-        mode === 'bridge'
-          ? { 'X-Gistwheel-Bridge-Token': token }
-          : { Authorization: `Bearer ${token}` };
-    }
+    if (token) authHeaders = { Authorization: `Bearer ${token}` };
   }
-
-  // A plugin session can also carry a bridge token. Sending both headers lets
-  // one signed-in user review Mediamack posts and read Gistwheel messages
-  // without signing in twice.
-  if (options.auth && mode !== 'bridge') {
-    const bridgeToken = await getBridgeToken();
-    if (bridgeToken) {
-      authHeaders = { ...(authHeaders ?? {}), 'X-Gistwheel-Bridge-Token': bridgeToken };
-    }
-  }
+  // A bridge-only session has no plugin credentials, so plugin routes get no
+  // bridge header. A plugin session's bridge token is minted on demand for
+  // bridge routes instead of being attached to every request.
 
   try {
     return await fetchOnce<T>(options, authHeaders);
@@ -249,8 +267,8 @@ export async function request<T>(options: RequestOptions): Promise<ApiResponse<T
     const isUnauthorized = error instanceof ApiError && error.status === 401;
     if (!isUnauthorized || !options.auth) throw error;
 
-    if (mode === 'basic' || mode === 'bridge') {
-      // Neither application passwords nor bridge tokens can be refreshed here.
+    if (mode === 'bridge') throw bridgeTokenExpired(error);
+    if (mode === 'basic') {
       await clearTokens();
       throw error;
     }

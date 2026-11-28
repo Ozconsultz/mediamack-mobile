@@ -88,6 +88,19 @@ export async function getMedia(ids: number[]): Promise<WPMedia[]> {
   }
 }
 
+export async function getComments(postId: number, signal?: AbortSignal): Promise<WPComment[]> {
+  if (!postId) return [];
+  try {
+    return await requestData<WPComment[]>({
+      path: '/wp/v2/comments',
+      query: { post: postId, per_page: 20, orderby: 'date', order: 'desc' },
+      signal,
+    });
+  } catch {
+    return [];
+  }
+}
+
 export async function createComment(postId: number, content: string): Promise<WPComment> {
   return requestData<WPComment>({
     path: '/wp/v2/comments',

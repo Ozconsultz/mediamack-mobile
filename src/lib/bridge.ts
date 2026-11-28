@@ -1,7 +1,9 @@
 /** Typed access to the private Gistwheel bridge REST API. */
 
+import { upgradeBridgeSession } from './auth';
 import { GISTWHEEL_API_ROOT } from './gistwheelFeed';
 import { requestData } from './http';
+import { getBridgeToken } from './token';
 
 const NS = '/gistwheel-bridge/v1';
 
@@ -55,6 +57,58 @@ export interface BridgeMessagePage {
   messages: BridgeMessage[];
   nextCursor?: string;
   hasMore: boolean;
+}
+
+/**
+ * Ensures a Gistwheel bridge token is available before bridge requests.
+ * Plugin sessions can acquire one on demand; other sessions already have one.
+ */
+export async function ensureBridgeToken(): Promise<boolean> {
+  if (await getBridgeToken()) return true;
+  await upgradeBridgeSession();
+  return Boolean(await getBridgeToken());
+}
+
+const BRIDGE_ERROR_CODES = [
+  'gmb_unauthorized',
+  'mm_unauthorized',
+  'gmb_bridge_token_expired',
+] as const;
+
+function bridgeErrorCode(error: unknown): string | undefined {
+  if (typeof error === 'string') return matchBridgeErrorCode(error);
+  if (!error || typeof error !== 'object') return undefined;
+
+  const record = error as Record<string, unknown>;
+  const payload = record.payload as Record<string, unknown> | undefined;
+  const candidates = [record.code, payload?.code, record.message];
+  for (const candidate of candidates) {
+    if (typeof candidate !== 'string') continue;
+    const code = matchBridgeErrorCode(candidate);
+    if (code) return code;
+  }
+  return undefined;
+}
+
+function matchBridgeErrorCode(value: string): string | undefined {
+  return BRIDGE_ERROR_CODES.find((code) => value.toLowerCase().includes(code));
+}
+
+/** Converts bridge failures into short, user-facing messages (never raw tokens/codes). */
+export function friendlyBridgeError(
+  error: unknown,
+  fallback = 'Messages are temporarily unavailable. Reconnect Gistwheel and try again.',
+): string {
+  switch (bridgeErrorCode(error)) {
+    case 'gmb_unauthorized':
+      return 'Your Gistwheel connection is no longer authorized. Reconnect Gistwheel to continue.';
+    case 'mm_unauthorized':
+      return 'Your Mediamack session is no longer authorized. Sign in again, then reconnect Gistwheel.';
+    case 'gmb_bridge_token_expired':
+      return 'Your Gistwheel connection has expired. Reconnect Gistwheel to continue.';
+    default:
+      return fallback;
+  }
 }
 
 export async function getBridgeThreads(signal?: AbortSignal): Promise<BridgeThreadPage> {

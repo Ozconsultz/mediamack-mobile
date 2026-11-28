@@ -31,6 +31,8 @@ export const QUERY_KEYS = {
   post: 'post',
   categories: 'categories',
   reviews: 'reviews',
+  reviewFeed: 'review-feed',
+  editorialReviews: 'editorial-reviews',
   reviewDetail: 'review-detail',
   reviewSummary: 'review-summary',
   users: 'users',

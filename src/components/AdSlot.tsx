@@ -1,13 +1,16 @@
-import { StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { useEffect } from 'react';
+import { StyleSheet, View } from 'react-native';
+import mobileAds, {
+  BannerAd,
+  BannerAdSize,
+  type RequestOptions,
+} from 'react-native-google-mobile-ads';
+import { useServer } from '@/context/ServerContext';
 import { radius, spacing, useAppTheme } from '@/theme';
 
 /**
- * Native ad placeholder.
- *
- * Nothing here uses WebView or AdSense scripts. Swap the inner View for a
- * `react-native-google-mobile-ads` BannerAd / NativeAd when ad unit IDs are
- * available; keep the surrounding spacing and label for consistent layout.
+ * Real native AdMob banner slot. Nothing renders until the website supplies
+ * an enabled ads config and a concrete ad unit ID. No WebView or ad scripts.
  */
 export function AdSlot({
   label = 'Sponsored',
@@ -20,14 +23,40 @@ export function AdSlot({
 }) {
   const theme = useAppTheme();
   const styles = makeStyles(theme);
+  const { capabilities } = useServer();
+  const ads = capabilities.config?.ads as
+    | { enabled?: boolean; bannerId?: string; nativeId?: string }
+    | undefined;
+  const adUnitId = String(ads?.bannerId ?? ads?.nativeId ?? '').trim();
+  const enabled = Boolean(ads?.enabled && adUnitId);
+
+  useEffect(() => {
+    if (!enabled) return;
+    try {
+      void Promise.resolve(mobileAds().initialize()).catch(() => undefined);
+    } catch {
+      // Native ads are unavailable in Expo Go or before a native rebuild.
+    }
+  }, [enabled]);
+
+  if (!enabled) return null;
+
+  const size = height >= 100 ? BannerAdSize.LARGE_BANNER : BannerAdSize.BANNER;
+  const requestOptions: RequestOptions = {
+    requestNonPersonalizedAdsOnly: true,
+  };
 
   return (
-    <View style={[styles.slot, { height }, style]} accessibilityLabel={`${label} ad space`}>
-      <Ionicons name="pricetag-outline" size={15} color={theme.textMuted} />
-      <View style={styles.copy}>
-        <Text style={styles.label}>{label}</Text>
-        <Text style={styles.hint}>Native ad space</Text>
-      </View>
+    <View
+      style={[styles.slot, { minHeight: height }, style]}
+      accessibilityLabel={`${label} ad space`}
+    >
+      <BannerAd
+        unitId={adUnitId}
+        size={size}
+        requestOptions={requestOptions}
+        onAdFailedToLoad={() => undefined}
+      />
     </View>
   );
 }
@@ -35,31 +64,11 @@ export function AdSlot({
 function makeStyles(theme: ReturnType<typeof useAppTheme>) {
   return StyleSheet.create({
     slot: {
-      flexDirection: 'row',
-      alignItems: 'center',
       justifyContent: 'center',
-      gap: spacing.sm,
-      borderWidth: 1,
-      borderStyle: 'dashed',
-      borderColor: theme.border,
-      borderRadius: radius.md,
       backgroundColor: theme.surface,
+      borderRadius: radius.md,
       marginVertical: spacing.md,
-    },
-    copy: {
-      alignItems: 'flex-start',
-    },
-    label: {
-      color: theme.textMuted,
-      fontSize: 11,
-      fontWeight: '800',
-      letterSpacing: 0.6,
-      textTransform: 'uppercase',
-    },
-    hint: {
-      color: theme.textMuted,
-      fontSize: 12,
-      marginTop: 2,
+      overflow: 'hidden',
     },
   });
 }

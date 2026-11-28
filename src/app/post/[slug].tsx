@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Linking, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
@@ -11,6 +11,7 @@ import { ReviewCard } from '@/components/ReviewCard';
 import { Button, Card, ErrorState, LoadingState, Rating } from '@/components/ui';
 import { QUERY_KEYS } from '@/config';
 import { useAuth } from '@/context/AuthContext';
+import { openExternalUrl } from '@/lib/browser';
 import { getReviewSummary, getReviews } from '@/lib/gistwheel';
 import { formatDate, stripHtml } from '@/lib/html';
 import { getBookmarks, toggleBookmark } from '@/lib/storage';
@@ -184,7 +185,7 @@ export default function PostScreen() {
         <Button
           title="View full article on the website"
           variant="secondary"
-          onPress={() => void Linking.openURL(post.link)}
+          onPress={() => void openExternalUrl(post.link)}
         />
       </ScrollView>
     </SafeAreaView>

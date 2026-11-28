@@ -21,6 +21,10 @@ export interface GistwheelFeedAuthor {
 export interface GistwheelFeedItem {
   id: number;
   type?: string;
+  /** Feed origin, e.g. `wordpress` for native posts or `community` for discussions. */
+  source?: string;
+  /** Item flavor, e.g. `article`, `discussion`, `topic`. */
+  kind?: string;
   content?: string;
   content_html?: string;
   link_url?: string;

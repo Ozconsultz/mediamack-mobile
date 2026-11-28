@@ -1,4 +1,4 @@
-import { Linking, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { AppHeader } from '@/components/AppHeader';
 import { ArticleHtml } from '@/components/ArticleHtml';
 import { Button, ErrorState, LoadingState } from '@/components/ui';
+import { openExternalUrl } from '@/lib/browser';
 import { getGistwheelArticleById } from '@/lib/gistwheelArticles';
 import { formatDate, stripHtml } from '@/lib/html';
 import { radius, spacing, useAppTheme } from '@/theme';
@@ -81,7 +82,7 @@ export default function GistwheelArticleScreen() {
         <Button
           title="View original article on Gistwheel"
           variant="secondary"
-          onPress={() => void Linking.openURL(post.link)}
+          onPress={() => void openExternalUrl(post.link)}
         />
       </ScrollView>
     </SafeAreaView>

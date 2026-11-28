@@ -32,15 +32,23 @@ export async function getRefreshToken(): Promise<string | null> {
  * token is written.
  */
 export async function saveBridgeToken(token: string): Promise<void> {
+  await saveBridgeOnlySession(token);
+}
+
+/** Legacy bridge-only sign-in: no plugin tokens are kept in this mode. */
+export async function saveBridgeOnlySession(token: string): Promise<void> {
   await Promise.all([
-    SecureStore.setItemAsync(ACCESS_TOKEN_KEY, token),
+    SecureStore.setItemAsync(ACCESS_TOKEN_KEY, ''),
     SecureStore.setItemAsync(REFRESH_TOKEN_KEY, ''),
     SecureStore.setItemAsync(BRIDGE_TOKEN_KEY, token),
     SecureStore.setItemAsync(AUTH_MODE_KEY, 'bridge'),
   ]);
 }
 
-/** Stores a bridge token alongside a normal plugin session. */
+/**
+ * Stores a bridge token alongside a plugin session. This only writes the
+ * bridge key so the bearer token and auth mode remain untouched.
+ */
 export async function saveBridgeSessionToken(token: string): Promise<void> {
   await SecureStore.setItemAsync(BRIDGE_TOKEN_KEY, token);
 }

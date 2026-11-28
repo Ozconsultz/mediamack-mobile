@@ -1,5 +1,5 @@
-import { useState, type ComponentProps } from 'react';
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type ComponentProps } from 'react';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as WebBrowser from 'expo-web-browser';
@@ -9,16 +9,24 @@ import { Button } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
 import { useServer } from '@/context/ServerContext';
 import { SITE_URL } from '@/config';
+import {
+  clearPendingAuthCallbacks,
+  publishAuthCallbackUrl,
+  subscribeAuthCallbacks,
+} from '@/lib/authCallback';
+import { openExternalUrl, safeWebUrl } from '@/lib/browser';
 import { ApiError } from '@/lib/http';
 import {
+  clearAuthState,
+  isAuthCallbackStateValid,
   isProviderConfigured,
   labelFor,
   OAUTH_REDIRECT_URI,
-  parseAuthCallbackUrl,
   requestEmailOtp,
   startProviderHandoff,
   startSocialAuth,
   verifyEmailOtp,
+  type AuthCallbackResult,
   type OAuthProvider,
   type UnifiedAuthProvider,
 } from '@/lib/unifiedAuth';
@@ -37,16 +45,84 @@ export default function LoginScreen() {
   const [otpCode, setOtpCode] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [busy, setBusy] = useState(false);
+  const inFlightRef = useRef(false);
+  const handledRef = useRef(false);
+  const activeProviderRef = useRef<OAuthProvider | null>(null);
   const styles = makeStyles(theme);
   const tokenMode = capabilities.tokenAuth;
   const next = decode(params.next);
   const remoteAuth = capabilities.config?.auth;
-  const providerReady = (provider: UnifiedAuthProvider) => {
+  const providerReady = (provider: UnifiedAuthProvider): boolean => {
     const flag = capabilities.config?.features?.[provider];
-    if (typeof flag === 'boolean') return flag;
+    if (typeof flag === 'boolean' && !flag) return false;
+
+    // Passkey and Telegram are only real handoffs when the site supplies a
+    // usable URL. A configured flag without a URL must never look available.
+    if (provider === 'passkey' || provider === 'telegram') {
+      const url = remoteAuth?.[provider]?.url;
+      if (url) return Boolean(safeWebUrl(url));
+      if (typeof flag === 'boolean') return false;
+      return isProviderConfigured(provider);
+    }
+
+    if (provider === 'google' || provider === 'linkedin') {
+      if (typeof flag === 'boolean') return flag;
+      return isProviderConfigured(provider);
+    }
     return isProviderConfigured(provider);
   };
   const otpReady = capabilities.config?.features?.otp ?? true;
+
+  /** Completes at most one callback per attempt and reports every failure. */
+  const finishCallback = useCallback(
+    (result: AuthCallbackResult) => {
+      if (handledRef.current) return;
+      handledRef.current = true;
+      const label = activeProviderRef.current ? labelFor(activeProviderRef.current) : 'Sign in';
+
+      if (result.error) {
+        Alert.alert(`${label} failed`, result.message ?? 'Please try again.');
+        return;
+      }
+      if (!isAuthCallbackStateValid(result)) {
+        Alert.alert(
+          `${label} failed`,
+          'The sign-in response could not be verified. Please try again.',
+        );
+        return;
+      }
+
+      const { token, user, refreshToken, mode } = result;
+      if (!token || !user) {
+        Alert.alert(
+          `${label} failed`,
+          'The site did not return a signed-in session. Please try again.',
+        );
+        return;
+      }
+
+      void (async () => {
+        try {
+          await completeProviderSignIn(token, user, mode ?? 'token', refreshToken ?? '');
+          router.replace(next || '/(tabs)/profile');
+        } catch (error) {
+          Alert.alert(`${label} failed`, error instanceof Error ? error.message : 'Please try again.');
+        } finally {
+          inFlightRef.current = false;
+          setBusy(false);
+        }
+      })();
+    },
+    [completeProviderSignIn, next, router],
+  );
+
+  // Callbacks can also arrive through Linking while this screen is mounted
+  // (for example a passkey or Telegram handoff) or before it mounts (pending).
+  useEffect(() => {
+    return subscribeAuthCallbacks((result) => {
+      if (!inFlightRef.current) finishCallback(result);
+    });
+  }, [finishCallback]);
 
   const submit = async () => {
     if (!identifier.trim() || !password) {
@@ -109,16 +185,20 @@ export default function LoginScreen() {
   };
 
   const startHandoff = async (provider: 'passkey' | 'telegram') => {
-    if (!isProviderConfigured(provider)) {
+    const url = provider === 'passkey' ? remoteAuth?.passkey?.url : remoteAuth?.telegram?.url;
+    if (!providerReady(provider) || !url) {
       Alert.alert(
         `${labelFor(provider)} not configured`,
-        `Add the ${labelFor(provider)} handoff URL to your build environment to enable this option.`,
+        `This sign-in option is not enabled on the Mediamack website.`,
       );
       return;
     }
     setBusy(true);
+    clearPendingAuthCallbacks();
+    clearAuthState();
+    handledRef.current = false;
+    activeProviderRef.current = null;
     try {
-      const url = provider === 'passkey' ? remoteAuth?.passkey?.url : remoteAuth?.telegram?.url;
       const opened = await startProviderHandoff(provider, url);
       if (!opened) Alert.alert('Could not open sign in', 'The sign in page could not be opened.');
     } finally {
@@ -136,47 +216,42 @@ export default function LoginScreen() {
     }
 
     setBusy(true);
+    clearPendingAuthCallbacks();
+    clearAuthState();
+    handledRef.current = false;
+    activeProviderRef.current = provider;
+    inFlightRef.current = true;
+    // Subscribe before the browser opens so Linking and WebBrowser results for
+    // the same URL are de-duplicated by the bus.
+    const unsubscribe = subscribeAuthCallbacks((result) => {
+      if (inFlightRef.current) finishCallback(result);
+    });
+
     try {
       const authorizationUrl = await startSocialAuth(provider);
       const result = await WebBrowser.openAuthSessionAsync(authorizationUrl, OAUTH_REDIRECT_URI);
-      if (result.type !== 'success') return;
-
-      const callback = parseAuthCallbackUrl(result.url);
-      if (!callback) {
-        Alert.alert(
-          `${labelFor(provider)} sign in failed`,
-          'The sign-in response could not be read. Please try again.',
-        );
+      if (result.type === 'success' && result.url) {
+        publishAuthCallbackUrl(result.url);
         return;
       }
-      if (callback.error) {
+      if (!handledRef.current) {
+        handledRef.current = true;
         Alert.alert(
-          `${labelFor(provider)} sign in failed`,
-          callback.message ?? 'Please try again.',
+          `${labelFor(provider)} failed`,
+          'The sign-in was cancelled or could not be completed. Please try again.',
         );
-        return;
       }
-      if (!callback.token || !callback.user) {
-        Alert.alert(
-          `${labelFor(provider)} sign in failed`,
-          'The site did not return a signed-in session. Please try again.',
-        );
-        return;
-      }
-
-      await completeProviderSignIn(
-        callback.token,
-        callback.user,
-        callback.mode ?? 'token',
-        callback.refreshToken ?? '',
-      );
-      router.replace(next || '/(tabs)/profile');
     } catch (error) {
-      Alert.alert(
-        `${labelFor(provider)} sign in failed`,
-        error instanceof Error ? error.message : 'Please try again.',
-      );
+      if (!handledRef.current) {
+        handledRef.current = true;
+        Alert.alert(
+          `${labelFor(provider)} failed`,
+          error instanceof Error ? error.message : 'Please try again.',
+        );
+      }
     } finally {
+      inFlightRef.current = false;
+      unsubscribe();
       setBusy(false);
     }
   };
@@ -227,7 +302,7 @@ export default function LoginScreen() {
         {!tokenMode ? (
           <PressableLink
             label="Create an application password"
-            onPress={() => void Linking.openURL(`${SITE_URL}/wp-admin/profile.php`)}
+            onPress={() => void openExternalUrl(`${SITE_URL}/wp-admin/profile.php`)}
             style={styles.link}
           />
         ) : null}
@@ -350,7 +425,7 @@ export default function LoginScreen() {
         ) : (
           <PressableLink
             label="New here? Sign up on the website"
-            onPress={() => void Linking.openURL(`${SITE_URL}/wp-login.php?action=register`)}
+            onPress={() => void openExternalUrl(`${SITE_URL}/wp-login.php?action=register`)}
             style={styles.link}
           />
         )}
@@ -394,7 +469,7 @@ function ProviderButton({
   return (
     <Pressable
       onPress={onPress}
-      disabled={disabled}
+      disabled={disabled || !configured}
       style={({ pressed }) => [
         styles.provider,
         { opacity: disabled || !configured ? 0.5 : pressed ? 0.75 : 1 },

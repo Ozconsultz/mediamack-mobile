@@ -47,6 +47,19 @@ export async function getGistwheelArticles({
   }
 }
 
+/**
+ * Verifies that an ID refers to a Gistwheel WordPress post. Community topic
+ * IDs (e.g. Jetonomy discussions) must not be treated as WP post IDs.
+ */
+export async function isWordPressArticleId(id: number, signal?: AbortSignal): Promise<boolean> {
+  if (!Number.isFinite(id) || id <= 0) return false;
+  try {
+    return Boolean(await getGistwheelArticleById(id, signal));
+  } catch {
+    return false;
+  }
+}
+
 export async function getGistwheelArticleById(id: number, signal?: AbortSignal): Promise<WPPost | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);

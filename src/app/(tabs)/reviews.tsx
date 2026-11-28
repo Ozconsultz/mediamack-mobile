@@ -1,35 +1,83 @@
 import { useMemo } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FlashList } from '@shopify/flash-list';
 import { useRouter } from 'expo-router';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { AdSlot } from '@/components/AdSlot';
 import { AppHeader } from '@/components/AppHeader';
+import { EditorialReviewCard } from '@/components/EditorialReviewCard';
 import { ReviewCard } from '@/components/ReviewCard';
 import { Button, EmptyState, ErrorState, LoadingState } from '@/components/ui';
-import { useAuth } from '@/context/AuthContext';
 import { QUERY_KEYS } from '@/config';
-import { getReviews } from '@/lib/gistwheel';
+import { useAuth } from '@/context/AuthContext';
+import { useServer } from '@/context/ServerContext';
+import { openExternalUrl } from '@/lib/browser';
+import { getAppReviewFeed, getFallbackReviewFeed } from '@/lib/gistwheel';
 import { getUsers } from '@/lib/wp';
+import type { CommunityReviewItem, EditorialReviewItem } from '@/lib/types';
 import { spacing, useAppTheme } from '@/theme';
+
+type ReviewRow =
+  | { kind: 'section'; id: string; title: string }
+  | { kind: 'editorial'; id: string; item: EditorialReviewItem }
+  | { kind: 'community'; id: string; item: CommunityReviewItem };
 
 export default function ReviewsScreen() {
   const theme = useAppTheme();
   const router = useRouter();
   const { user } = useAuth();
+  const { capabilities } = useServer();
   const styles = makeStyles(theme);
 
+  const categoryId = useMemo(() => {
+    const categories = capabilities.config?.categories ?? [];
+    const match = categories.find(
+      (category) =>
+        category.slug === 'reviews' || (category.name ?? '').trim().toLowerCase() === 'reviews',
+    );
+    return Number(match?.id ?? 463) || 463;
+  }, [capabilities.config?.categories]);
+
   const reviews = useInfiniteQuery({
-    queryKey: [QUERY_KEYS.reviews, 'all'],
-    queryFn: ({ pageParam, signal }) =>
-      getReviews({ page: pageParam as number, perPage: 10 }, signal),
+    queryKey: [QUERY_KEYS.reviewFeed, categoryId],
+    queryFn: async ({ pageParam, signal }) => {
+      const page = Number(pageParam ?? 1);
+      try {
+        return await getAppReviewFeed(page, 10, signal);
+      } catch {
+        return getFallbackReviewFeed({ categoryId, page, perPage: 10, signal });
+      }
+    },
     initialPageParam: 1,
     getNextPageParam: (last) => (last.page < last.totalPages ? last.page + 1 : undefined),
   });
 
-  const items = reviews.data?.pages.flatMap((page) => page.reviews) ?? [];
-  const userIds = useMemo(() => Array.from(new Set(items.map((item) => item.user_id).filter(Boolean))), [items]);
+  const feedItems = reviews.data?.pages.flatMap((page) => page.items) ?? [];
+  const editorial = feedItems.filter(
+    (item): item is EditorialReviewItem => item.kind === 'editorial',
+  );
+  const community = feedItems.filter(
+    (item): item is CommunityReviewItem => item.kind === 'community',
+  );
+
+  const rows = useMemo<ReviewRow[]>(() => {
+    const result: ReviewRow[] = [];
+    if (editorial.length > 0) {
+      result.push({ kind: 'section', id: 'section-editorial', title: 'Editorial reviews' });
+      editorial.forEach((item) => result.push({ kind: 'editorial', id: item.id, item }));
+    }
+    if (community.length > 0) {
+      result.push({ kind: 'section', id: 'section-community', title: 'Community reviews' });
+      community.forEach((item) => result.push({ kind: 'community', id: `review-${item.id}`, item }));
+    }
+    return result;
+  }, [editorial, community]);
+
+  const userIds = useMemo(
+    () => Array.from(new Set(community.map((item) => item.user_id).filter(Boolean))),
+    [community],
+  );
   const authors = useQuery({
     queryKey: [QUERY_KEYS.users, userIds.join(',')],
     queryFn: () => getUsers(userIds),
@@ -51,25 +99,43 @@ export default function ReviewsScreen() {
     [authors.data],
   );
 
+  const openEditorial = (item: EditorialReviewItem) => {
+    if (item.slug) {
+      router.push({ pathname: '/post/[slug]', params: { slug: item.slug } });
+      return;
+    }
+    if (item.permalink) void openExternalUrl(item.permalink);
+  };
+
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <FlashList
-        data={items}
-        keyExtractor={(item) => String(item.id)}
-        renderItem={({ item }) => (
-          <ReviewCard
-            review={item}
-            authorName={authorMap.get(item.user_id)?.name}
-            authorAvatar={authorMap.get(item.user_id)?.avatar}
-            onPress={() => router.push({ pathname: '/review/[id]', params: { id: String(item.id) } })}
-          />
-        )}
+        data={rows}
+        keyExtractor={(row) => row.id}
+        renderItem={({ item }) => {
+          if (item.kind === 'section') {
+            return <Text style={styles.section}>{item.title}</Text>;
+          }
+          if (item.kind === 'editorial') {
+            return (
+              <EditorialReviewCard item={item.item} onPress={() => openEditorial(item.item)} />
+            );
+          }
+          return (
+            <ReviewCard
+              review={item.item}
+              authorName={authorMap.get(item.item.user_id)?.name ?? item.item.author_name}
+              authorAvatar={authorMap.get(item.item.user_id)?.avatar ?? item.item.author_avatar}
+              onPress={() => router.push({ pathname: '/review/[id]', params: { id: String(item.item.id) } })}
+            />
+          );
+        }}
         contentContainerStyle={styles.content}
         ListHeaderComponent={
           <View>
             <AppHeader
-              title="Community reviews"
-              subtitle="Real experiences from the Mediamack community."
+              title="Reviews"
+              subtitle="Editorial verdicts and real community experiences."
             />
             <AdSlot height={64} />
             <Button
@@ -80,6 +146,7 @@ export default function ReviewsScreen() {
                   : router.push('/login?next=/search%3FpickForReview%3D1')
               }
             />
+            <View style={styles.headerGap} />
           </View>
         }
         ListEmptyComponent={
@@ -113,5 +180,13 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: theme.background },
     content: { paddingHorizontal: spacing.md, paddingBottom: spacing.xl },
+    section: {
+      color: theme.text,
+      fontSize: 17,
+      fontWeight: '800',
+      marginTop: spacing.sm,
+      marginBottom: spacing.sm,
+    },
+    headerGap: { height: spacing.xs },
   });
 }

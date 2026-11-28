@@ -10,7 +10,7 @@ import { Avatar } from '@/components/Avatar';
 import { GistwheelArticleCard } from '@/components/GistwheelArticleCard';
 import { Button, EmptyState, ErrorState, LoadingState } from '@/components/ui';
 import { QUERY_KEYS } from '@/config';
-import { openExternalUrl } from '@/lib/browser';
+import { openExternalUrl, safeWebUrl } from '@/lib/browser';
 import { getGistwheelArticles } from '@/lib/gistwheelArticles';
 import {
   GISTWHEEL_SITE_URL,
@@ -164,26 +164,29 @@ function FeedCard({ item }: { item: GistwheelFeedItem }) {
   const description = meta.description ? stripHtml(meta.description) : '';
   const imageUrl = resolveImage(meta.image) ?? resolveImage(meta.thumbnail);
   const url = meta.url || item.link_url;
+  const safeUrl = url ? safeWebUrl(url) : undefined;
+  const articleId = nativeArticleId(item);
   const pinned = Boolean(item.is_pinned || item.is_announcement);
   const typeLabel = item.type
     ? item.type.charAt(0).toUpperCase() + item.type.slice(1)
     : 'Discussion';
+  const actionLabel = articleId ? 'Read article' : safeUrl ? 'Open discussion' : 'Unavailable';
 
   const open = () => {
-    if (meta.post_id) {
+    if (articleId) {
       router.push({
         pathname: '/gistwheel/article/[id]',
-        params: { id: String(meta.post_id) },
+        params: { id: String(articleId) },
       });
       return;
     }
-    if (url) void openExternalUrl(url);
+    if (safeUrl) void openExternalUrl(safeUrl);
   };
 
   return (
     <Pressable
       onPress={open}
-      disabled={!meta.post_id && !url}
+      disabled={!articleId && !safeUrl}
       style={({ pressed }) => [styles.card, pressed ? { opacity: 0.92 } : null]}
       android_ripple={{ color: theme.surfaceAlt }}
       accessibilityRole="button"
@@ -221,7 +224,7 @@ function FeedCard({ item }: { item: GistwheelFeedItem }) {
             </Text>
           ) : null}
           <View style={styles.linkFooter}>
-            <Text style={styles.linkAction}>Open discussion</Text>
+            <Text style={styles.linkAction}>{actionLabel}</Text>
             <Ionicons name="arrow-forward" size={15} color={theme.community} />
           </View>
         </View>
@@ -246,6 +249,17 @@ function FeedCard({ item }: { item: GistwheelFeedItem }) {
       </View>
     </Pressable>
   );
+}
+
+/** Only WordPress-sourced articles may open the native article screen. */
+function nativeArticleId(item: GistwheelFeedItem): number | undefined {
+  const source = (item.source ?? '').toLowerCase();
+  const kind = (item.kind ?? '').toLowerCase();
+  if (source !== 'wordpress' && kind !== 'article') return undefined;
+
+  const raw = item.link_meta?.post_id;
+  const id = Number(raw);
+  return Number.isFinite(id) && id > 0 ? id : undefined;
 }
 
 function resolveImage(value?: string): string | undefined {

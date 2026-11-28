@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -6,8 +6,11 @@ import { useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AppHeader } from '@/components/AppHeader';
 import { Avatar } from '@/components/Avatar';
-import { ErrorState, LoadingState } from '@/components/ui';
+import { Button, ErrorState, LoadingState } from '@/components/ui';
+import { useAuth } from '@/context/AuthContext';
 import {
+  ensureBridgeToken,
+  friendlyBridgeError,
   getBridgeThread,
   messageText,
   sendBridgeMessage,
@@ -15,18 +18,42 @@ import {
 } from '@/lib/bridge';
 import { radius, spacing, useAppTheme } from '@/theme';
 
+type BridgeState = 'checking' | 'ready' | 'error';
+
 export default function MessageThreadScreen() {
   const params = useLocalSearchParams<{ id: string }>();
   const id = Number(params.id ?? 0);
   const theme = useAppTheme();
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState('');
+  const [bridgeState, setBridgeState] = useState<BridgeState>('checking');
   const styles = makeStyles(theme);
+
+  const auth = useAuth();
+  // Other AuthContext versions may expose a manual bridge refresh; optional
+  // access keeps this screen compatible with either shape.
+  const refreshBridgeSession = (
+    auth as unknown as { refreshBridgeSession?: () => Promise<unknown> | void }
+  ).refreshBridgeSession;
+
+  useEffect(() => {
+    let active = true;
+    void ensureBridgeToken()
+      .then((ok) => {
+        if (active) setBridgeState(ok ? 'ready' : 'error');
+      })
+      .catch(() => {
+        if (active) setBridgeState('error');
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const query = useQuery({
     queryKey: ['bridge-thread', id],
     queryFn: ({ signal }) => getBridgeThread(id, undefined, signal),
-    enabled: id > 0,
+    enabled: bridgeState === 'ready' && id > 0,
   });
 
   const send = useMutation({
@@ -38,6 +65,40 @@ export default function MessageThreadScreen() {
     },
   });
 
+  const reconnect = async () => {
+    setBridgeState('checking');
+    send.reset();
+    try {
+      await refreshBridgeSession?.();
+      const ok = await ensureBridgeToken();
+      setBridgeState(ok ? 'ready' : 'error');
+    } catch {
+      setBridgeState('error');
+    }
+  };
+
+  if (bridgeState === 'checking') {
+    return (
+      <SafeAreaView style={styles.safe}>
+        <LoadingState label="Checking Gistwheel connection…" />
+      </SafeAreaView>
+    );
+  }
+  if (bridgeState === 'error') {
+    return (
+      <SafeAreaView style={styles.safe}>
+        <View style={styles.errorWrap}>
+          <ErrorState
+            message={friendlyBridgeError(
+              undefined,
+              'The Gistwheel connection could not be established. Reconnect to view this conversation.',
+            )}
+          />
+          <Button title="Reconnect Gistwheel" onPress={() => void reconnect()} variant="secondary" />
+        </View>
+      </SafeAreaView>
+    );
+  }
   if (query.isPending) {
     return (
       <SafeAreaView style={styles.safe}>
@@ -48,10 +109,12 @@ export default function MessageThreadScreen() {
   if (query.isError) {
     return (
       <SafeAreaView style={styles.safe}>
-        <ErrorState
-          message={query.error instanceof Error ? query.error.message : 'Could not load this conversation.'}
-          onRetry={() => query.refetch()}
-        />
+        <View style={styles.errorWrap}>
+          <ErrorState
+            message={friendlyBridgeError(query.error, 'This conversation could not be loaded. Please try again.')}
+          />
+          <Button title="Reconnect Gistwheel" onPress={() => void reconnect()} variant="secondary" />
+        </View>
       </SafeAreaView>
     );
   }
@@ -67,7 +130,16 @@ export default function MessageThreadScreen() {
           {messages.map((message, index) => (
             <MessageBubble key={String(message.id ?? index)} message={message} />
           ))}
-          {send.isError ? <Text style={styles.error}>{send.error instanceof Error ? send.error.message : 'Message not sent.'}</Text> : null}
+          {send.isError ? (
+            <View style={styles.sendError}>
+              <Text style={styles.error}>
+                {friendlyBridgeError(send.error, 'Your message could not be sent. Please try again.')}
+              </Text>
+              <Pressable onPress={() => void reconnect()} accessibilityRole="button">
+                <Text style={styles.reconnectText}>Reconnect Gistwheel</Text>
+              </Pressable>
+            </View>
+          ) : null}
         </ScrollView>
 
         <View style={styles.composer}>
@@ -119,6 +191,7 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: theme.background },
     screen: { flex: 1 },
+    errorWrap: { gap: spacing.sm, paddingTop: spacing.md },
     list: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, flexGrow: 1 },
     bubbleRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm, marginBottom: spacing.sm },
     mineRow: { justifyContent: 'flex-end' },
@@ -136,7 +209,9 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
     theirText: { color: theme.text, fontSize: 14, lineHeight: 20 },
     mineText: { color: '#FFFFFF', fontSize: 14, lineHeight: 20 },
     empty: { color: theme.textMuted, textAlign: 'center', marginTop: spacing.xl },
-    error: { color: '#B13A3A', fontSize: 12, marginBottom: spacing.sm },
+    sendError: { marginBottom: spacing.sm, gap: 4 },
+    error: { color: theme.danger, fontSize: 12 },
+    reconnectText: { color: theme.primary, fontSize: 12, fontWeight: '700' },
     composer: {
       flexDirection: 'row',
       alignItems: 'flex-end',

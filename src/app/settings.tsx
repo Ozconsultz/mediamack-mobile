@@ -87,7 +87,7 @@ export default function SettingsScreen() {
           <Text style={styles.sectionBody}>
             {capabilities.config?.ads?.enabled
               ? 'Ad configuration is being supplied by the website. Native slots appear in Home and Reviews.'
-              : 'Ad spaces are reserved but not configured. Set ad unit IDs in WordPress → Settings → Mediamack Mobile → Quick setup, then rebuild with the AdMob app ID in app.json.'}
+              : 'Native ads are unavailable until the site supplies a banner/native unit ID and the APK is built with a real AdMob app ID. Without both, no ad slot is shown.'}
           </Text>
         </Card>
 

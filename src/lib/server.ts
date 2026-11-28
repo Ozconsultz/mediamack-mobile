@@ -25,6 +25,13 @@ export interface RemoteProviderConfig {
   url?: string;
 }
 
+export interface RemoteCategory {
+  id: number;
+  name?: string;
+  slug?: string;
+  count?: number;
+}
+
 export interface RemoteAppConfig {
   features?: {
     otp?: boolean;
@@ -54,6 +61,7 @@ export interface RemoteAppConfig {
     interstitialId?: string;
     [key: string]: boolean | string | undefined;
   };
+  categories?: RemoteCategory[];
   [key: string]: unknown;
 }
 

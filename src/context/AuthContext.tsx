@@ -9,7 +9,7 @@ import {
   upgradeBridgeSession,
 } from '@/lib/auth';
 import { useServer } from './ServerContext';
-import { saveBridgeToken, saveTokens, type AuthMode } from '@/lib/token';
+import { saveBridgeOnlySession, saveTokens, type AuthMode } from '@/lib/token';
 import type { AppUser } from '@/lib/types';
 import { exchangeUnifiedAuth, type UnifiedAuthProvider } from '@/lib/unifiedAuth';
 
@@ -29,6 +29,7 @@ interface AuthContextValue {
     refreshToken?: string,
   ) => Promise<void>;
   completeSession: (user: AppUser, mode?: AuthMode) => void;
+  refreshBridgeSession: () => Promise<boolean>;
   signUp: (input: { username: string; email: string; password: string }) => Promise<void>;
   signOut: () => Promise<void>;
   setUser: (user: AppUser | null) => void;
@@ -81,9 +82,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       credential?: string | Record<string, unknown>,
     ) => {
       const session = await exchangeUnifiedAuth(provider, credential);
+      // Only an explicit bridge response is bridge-only; otherwise use the
+      // plugin token session so reviews and other plugin routes keep working.
+      const activeMode: AuthMode = session.mode === 'bridge' ? 'bridge' : 'token';
       setUser(session.user);
-      setMode(session.mode);
-      if (session.mode === 'token') void upgradeBridgeSession();
+      setMode(activeMode);
+      if (activeMode === 'token') await upgradeBridgeSession();
     },
     [],
   );
@@ -92,19 +96,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (
       token: string,
       user: AppUser,
-      nextMode: AuthMode = 'bridge',
+      nextMode: AuthMode = 'token',
       refreshToken = '',
     ) => {
-      // Server-managed OAuth returns a plugin token so reviews keep working;
-      // older handoffs returned a bridge token directly.
-      if (nextMode === 'token') {
-        await saveTokens(token, refreshToken);
-      } else {
-        await saveBridgeToken(token);
+      if (nextMode === 'bridge') {
+        // Legacy bridge-only handoff: keep this token out of plugin storage.
+        await saveBridgeOnlySession(token);
+        setUser(user);
+        setMode('bridge');
+        return;
       }
+
+      // Social callbacks normally contain a plugin token. Bridge access is a
+      // separate token, so wait for the upgrade before reporting completion.
+      await saveTokens(token, refreshToken);
       setUser(user);
-      setMode(nextMode);
-      if (nextMode === 'token') void upgradeBridgeSession();
+      setMode('token');
+      await upgradeBridgeSession();
     },
     [],
   );
@@ -114,6 +122,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setMode(nextMode);
     if (nextMode === 'token') void upgradeBridgeSession();
   }, []);
+
+  const refreshBridgeSession = useCallback(async () => upgradeBridgeSession(), []);
 
   const signUp = useCallback(async (input: { username: string; email: string; password: string }) => {
     const signedInUser = await apiRegister(input);
@@ -137,11 +147,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signInWithProvider,
       completeProviderSignIn,
       completeSession,
+      refreshBridgeSession,
       signUp,
       signOut,
       setUser,
     }),
-    [user, mode, loading, signIn, signInWithProvider, completeProviderSignIn, completeSession, signUp, signOut],
+    [
+      user,
+      mode,
+      loading,
+      signIn,
+      signInWithProvider,
+      completeProviderSignIn,
+      completeSession,
+      refreshBridgeSession,
+      signUp,
+      signOut,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

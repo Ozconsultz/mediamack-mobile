@@ -1,15 +1,21 @@
 import { makeRedirectUri } from 'expo-auth-session';
+import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
 import { SITE_URL } from '@/config';
 import { openExternalUrl } from './browser';
 import { requestData } from './http';
-import { saveBridgeToken, saveTokens, type AuthMode } from './token';
+import { saveBridgeOnlySession, saveTokens, type AuthMode } from './token';
 import type { AppUser } from './types';
 
 WebBrowser.maybeCompleteAuthSession();
 
 export type UnifiedAuthProvider = 'email' | 'passkey' | 'google' | 'linkedin' | 'telegram';
 export type OAuthProvider = 'google' | 'linkedin';
+
+const AUTH_STATE_PREFIX = 'mmapp_';
+/** An unfinished browser session is only trusted for a limited time. */
+const AUTH_STATE_TTL_MS = 10 * 60 * 1000;
+let expectedAuthState: { value: string; expiresAt: number } | null = null;
 
 /**
  * Completion URL watched by the browser session. The provider itself is sent
@@ -31,15 +37,56 @@ export function isProviderConfigured(provider: UnifiedAuthProvider): boolean {
  * callback URL. The returned URL must be opened in the platform browser.
  */
 export async function startSocialAuth(provider: OAuthProvider): Promise<string> {
-  const result = await requestData<{ authorizationUrl?: string }>({
+  const generatedState = generateAuthState();
+  const result = await requestData<{ authorizationUrl?: string; state?: string }>({
     path: '/mediamack/v1/auth/social-start',
     method: 'POST',
-    body: { provider },
+    body: { provider, state: generatedState },
   });
   if (!result.authorizationUrl) {
     throw new Error('The site did not return a sign-in URL. Please try again.');
   }
+
+  // Prefer the state the server actually put in the authorization request.
+  // Older endpoints may omit it entirely, in which case ours is authoritative.
+  const echoedState = result.state || stateFromUrl(result.authorizationUrl) || generatedState;
+  expectedAuthState = { value: echoedState, expiresAt: Date.now() + AUTH_STATE_TTL_MS };
   return result.authorizationUrl;
+}
+
+function stateFromUrl(url: string): string | undefined {
+  try {
+    return new URL(url).searchParams.get('state') || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Generates a cryptographically random state for a social sign-in attempt. */
+export function generateAuthState(): string {
+  return `${AUTH_STATE_PREFIX}${Crypto.randomUUID()}`;
+}
+
+export function clearAuthState(): void {
+  expectedAuthState = null;
+}
+
+/**
+ * Callbacks without state are accepted for compatibility with the current
+ * plugin. A callback that carries state must match the value remembered for
+ * the active browser session.
+ */
+export function isAuthCallbackStateValid(result: AuthCallbackResult): boolean {
+  if (!result.state) return true;
+  const expected = expectedAuthState;
+  if (!expected) return true;
+  if (Date.now() > expected.expiresAt) {
+    expectedAuthState = null;
+    return true;
+  }
+  if (expected.value !== result.state) return false;
+  expectedAuthState = null;
+  return true;
 }
 
 /** Opens a server-managed passkey or Telegram handoff in the platform browser. */
@@ -89,11 +136,13 @@ export async function exchangeUnifiedAuth(
   if (!token) throw new Error('The sign-in response did not include a token.');
 
   const user = normalizeUser(session.user);
-  const mode: AuthMode = session.mode === 'token' ? 'token' : 'bridge';
+  // Only an explicit bridge response is a bridge-only session; every other
+  // response is a plugin token session.
+  const mode: AuthMode = session.mode === 'bridge' ? 'bridge' : 'token';
   if (mode === 'token') {
     await saveTokens(token, session.refreshToken ?? '');
   } else {
-    await saveBridgeToken(token);
+    await saveBridgeOnlySession(token);
   }
   return { user, mode };
 }
@@ -119,45 +168,54 @@ export interface AuthCallbackResult {
   token?: string;
   refreshToken?: string;
   user?: AppUser;
-  mode?: AuthMode;
+  /** Only an explicit `mode=token` or `mode=bridge` maps to a mode. */
+  mode?: 'token' | 'bridge';
+  state?: string;
   error?: string;
   message?: string;
 }
 
 /**
- * Parses `mediamack://auth?...` redirects from server-managed sign-ins.
- * The server callback can return either a plugin token session (`mode=token`)
- * or a bridge token session (`mode=bridge`), plus safe error details.
+ * Parses `mediamack://auth?...` and `mediamack:/auth?...` redirects from
+ * server-managed sign-ins. The callback can return a plugin token session, a
+ * legacy bridge token session, an app state value, or safe error details.
  */
 export function parseAuthCallbackUrl(url: string): AuthCallbackResult | null {
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== 'mediamack:') return null;
-    if (parsed.host !== 'auth' && parsed.pathname !== '/auth') return null;
+    const authorityForm =
+      parsed.host === 'auth' && (parsed.pathname === '' || parsed.pathname === '/');
+    const pathForm = parsed.host === '' && parsed.pathname === '/auth';
+    if (!authorityForm && !pathForm) return null;
 
-    const error = parsed.searchParams.get('error');
+    const params = parsed.searchParams;
+    const requestedMode = params.get('mode');
+    const mode = requestedMode === 'token' || requestedMode === 'bridge' ? requestedMode : undefined;
+    const state = params.get('state') ?? undefined;
+
+    const error = params.get('error');
     if (error) {
-      return {
-        error,
-        message: parsed.searchParams.get('message') ?? undefined,
-      };
+      const message = params.get('message') ?? undefined;
+      return { error, ...(message ? { message } : {}), ...(mode ? { mode } : {}), ...(state ? { state } : {}) };
     }
 
-    const token = parsed.searchParams.get('token') ?? '';
-    const id = Number(parsed.searchParams.get('id'));
+    const token = params.get('token') ?? '';
+    const id = Number(params.get('id'));
     if (!token || !Number.isFinite(id) || id <= 0) return null;
 
     return {
       token,
-      refreshToken: parsed.searchParams.get('refreshToken') ?? '',
+      refreshToken: params.get('refreshToken') ?? '',
       user: normalizeUser({
         id,
-        username: parsed.searchParams.get('username') ?? '',
-        email: parsed.searchParams.get('email') ?? '',
-        displayName: parsed.searchParams.get('displayName') ?? '',
-        avatarUrl: parsed.searchParams.get('avatarUrl') ?? '',
+        username: params.get('username') ?? '',
+        email: params.get('email') ?? '',
+        displayName: params.get('displayName') ?? '',
+        avatarUrl: params.get('avatarUrl') ?? '',
       }),
-      mode: parsed.searchParams.get('mode') === 'token' ? 'token' : 'bridge',
+      ...(mode ? { mode } : {}),
+      ...(state ? { state } : {}),
     };
   } catch {
     return null;

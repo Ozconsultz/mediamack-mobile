@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FlashList } from '@shopify/flash-list';
@@ -6,21 +7,56 @@ import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { AppHeader } from '@/components/AppHeader';
 import { Avatar } from '@/components/Avatar';
-import { EmptyState, ErrorState, LoadingState } from '@/components/ui';
+import { Button, EmptyState, ErrorState, LoadingState } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
-import { getBridgeThreads, type BridgeThread } from '@/lib/bridge';
+import { ensureBridgeToken, friendlyBridgeError, getBridgeThreads, type BridgeThread } from '@/lib/bridge';
 import { radius, spacing, useAppTheme } from '@/theme';
+
+type BridgeState = 'checking' | 'ready' | 'error';
 
 export default function MessagesScreen() {
   const theme = useAppTheme();
   const router = useRouter();
-  const { user } = useAuth();
+  const auth = useAuth();
+  const { user } = auth;
   const styles = makeStyles(theme);
+  const [bridgeState, setBridgeState] = useState<BridgeState>('checking');
+
+  // Other AuthContext versions may expose a manual bridge refresh; optional
+  // access keeps this screen compatible with either shape.
+  const refreshBridgeSession = (
+    auth as unknown as { refreshBridgeSession?: () => Promise<unknown> | void }
+  ).refreshBridgeSession;
+
+  useEffect(() => {
+    let active = true;
+    void ensureBridgeToken()
+      .then((ok) => {
+        if (active) setBridgeState(ok ? 'ready' : 'error');
+      })
+      .catch(() => {
+        if (active) setBridgeState('error');
+      });
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
+
+  const reconnect = async () => {
+    setBridgeState('checking');
+    try {
+      await refreshBridgeSession?.();
+      const ok = await ensureBridgeToken();
+      setBridgeState(ok ? 'ready' : 'error');
+    } catch {
+      setBridgeState('error');
+    }
+  };
 
   const query = useQuery({
     queryKey: ['bridge-threads', user?.id ?? 0],
     queryFn: ({ signal }) => getBridgeThreads(signal),
-    enabled: Boolean(user),
+    enabled: bridgeState === 'ready' && Boolean(user),
   });
 
   return (
@@ -38,16 +74,22 @@ export default function MessagesScreen() {
           />
         }
         ListEmptyComponent={
-          query.isPending ? (
-            <LoadingState label="Loading conversations…" />
+          bridgeState === 'error' ? (
+            <BridgeErrorState
+              message={friendlyBridgeError(
+                undefined,
+                'The Gistwheel connection could not be established. Reconnect to view your conversations.',
+              )}
+              onReconnect={() => void reconnect()}
+            />
+          ) : !user ? (
+            <EmptyState title="Sign in to see messages" message="Sign in to your Gistwheel account to view conversations." />
+          ) : bridgeState === 'checking' || query.isPending ? (
+            <LoadingState label={bridgeState === 'checking' ? 'Checking Gistwheel connection…' : 'Loading conversations…'} />
           ) : query.isError ? (
-            <ErrorState
-              message={
-                query.error instanceof Error
-                  ? query.error.message
-                  : 'Messages could not be loaded. Check the bridge connection.'
-              }
-              onRetry={() => query.refetch()}
+            <BridgeErrorState
+              message={friendlyBridgeError(query.error, 'Conversations could not be loaded. Please try again.')}
+              onReconnect={() => void reconnect()}
             />
           ) : (
             <EmptyState title="No messages yet" message="Your Gistwheel conversations will appear here." />
@@ -55,6 +97,17 @@ export default function MessagesScreen() {
         }
       />
     </SafeAreaView>
+  );
+}
+
+function BridgeErrorState({ message, onReconnect }: { message: string; onReconnect: () => void }) {
+  const theme = useAppTheme();
+  const styles = makeStyles(theme);
+  return (
+    <View style={styles.errorWrap}>
+      <ErrorState message={message} />
+      <Button title="Reconnect Gistwheel" onPress={onReconnect} variant="secondary" />
+    </View>
   );
 }
 
@@ -102,6 +155,7 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: theme.background },
     content: { paddingHorizontal: spacing.md, paddingBottom: spacing.xl },
+    errorWrap: { gap: spacing.sm, paddingTop: spacing.md },
     row: {
       flexDirection: 'row',
       alignItems: 'center',

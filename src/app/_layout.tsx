@@ -1,44 +1,31 @@
 import { useEffect } from 'react';
-import { Alert, Linking } from 'react-native';
+import { Linking } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { LockOverlay } from '@/components/LockOverlay';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { UpdatePrompt } from '@/components/UpdatePrompt';
-import { useAuth } from '@/context/AuthContext';
 import { AppProviders } from '@/providers/AppProviders';
+import { publishAuthCallbackUrl } from '@/lib/authCallback';
 import { openExternalUrl, safeWebUrl } from '@/lib/browser';
 import { startNotificationListeners } from '@/lib/notifications';
-import { parseAuthCallbackUrl } from '@/lib/unifiedAuth';
 import { useAppTheme } from '@/theme';
 
 function RootNavigator() {
   const router = useRouter();
   const theme = useAppTheme();
-  const { completeProviderSignIn } = useAuth();
 
   useEffect(() => {
+    // The callback bus owns completion logic; the layout only forwards URLs.
     const handleAuthUrl = ({ url }: { url: string }) => {
-      const session = parseAuthCallbackUrl(url);
-      if (!session) return;
-      if (session.error) {
-        Alert.alert('Sign in failed', session.message ?? 'Please try again.');
-        return;
-      }
-      if (!session.token || !session.user) return;
-      void completeProviderSignIn(
-        session.token,
-        session.user,
-        session.mode ?? 'token',
-        session.refreshToken ?? '',
-      );
+      publishAuthCallbackUrl(url);
     };
     const subscription = Linking.addEventListener('url', handleAuthUrl);
     void Linking.getInitialURL().then((url) => {
-      if (url) handleAuthUrl({ url });
+      if (url) publishAuthCallbackUrl(url);
     });
 
     return () => subscription.remove();
-  }, [completeProviderSignIn]);
+  }, []);
 
   useEffect(() => {
     return startNotificationListeners((url) => {

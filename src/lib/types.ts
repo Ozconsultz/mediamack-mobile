@@ -77,6 +77,19 @@ export interface ReviewCriterion {
   weight?: number;
 }
 
+export interface ReviewTargetPost {
+  id: number;
+  slug?: string;
+  title?: string;
+  excerpt?: string;
+  contentHtml?: string;
+  permalink?: string;
+  date?: string;
+  imageUrl?: string;
+  categories?: string[];
+  [key: string]: unknown;
+}
+
 export interface Review {
   id: number;
   target_post_id: number;
@@ -89,16 +102,47 @@ export interface Review {
   review_body: string;
   status: string;
   created_at: string;
+  updated_at?: string;
   helpful_count?: number;
   media_ids?: number[];
   media?: Array<{ id: number; url: string }>;
   pros?: string[];
   cons?: string[];
   location?: string;
+  latitude?: number | null;
+  longitude?: number | null;
   verified_purchase?: boolean;
+  source?: string;
+  source_id?: string | null;
+  trust_level?: string | null;
   permalink?: string;
   criteria?: ReviewCriterion[];
+  criteria_scores?: Record<string, { label?: string; score: number; weight?: number }>;
+  targetPost?: ReviewTargetPost;
 }
+
+export interface EditorialReviewItem {
+  kind: 'editorial';
+  id: string;
+  targetPostId: number;
+  slug?: string;
+  title: string;
+  excerpt?: string;
+  contentHtml?: string;
+  permalink?: string;
+  date?: string;
+  imageUrl?: string;
+  authorName?: string;
+  categories?: string[];
+  aggregate?: ReviewAggregate;
+  rating?: number;
+}
+
+export interface CommunityReviewItem extends Review {
+  kind: 'community';
+}
+
+export type AppReviewFeedItem = EditorialReviewItem | CommunityReviewItem;
 
 export interface ReviewAggregate {
   count?: number;

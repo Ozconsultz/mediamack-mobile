@@ -6,10 +6,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { AppHeader } from '@/components/AppHeader';
+import { ArticleHtml } from '@/components/ArticleHtml';
 import { Avatar } from '@/components/Avatar';
 import { Button, Card, ErrorState, LoadingState, Rating } from '@/components/ui';
 import { QUERY_KEYS } from '@/config';
 import { useAuth } from '@/context/AuthContext';
+import { openExternalUrl } from '@/lib/browser';
 import { getReviewDetail, voteReview } from '@/lib/gistwheel';
 import { formatDate } from '@/lib/html';
 import { getPostById } from '@/lib/wp';
@@ -31,11 +33,12 @@ export default function ReviewDetailScreen() {
   });
   const review = query.data?.review;
   const aggregate = query.data?.aggregate;
+  const targetPost = query.data?.targetPost;
 
-  const post = useQuery({
+  const fallbackPost = useQuery({
     queryKey: [QUERY_KEYS.post, review?.target_post_id ?? 0],
     queryFn: ({ signal }) => getPostById(review!.target_post_id, signal),
-    enabled: Boolean(review?.target_post_id),
+    enabled: Boolean(review?.target_post_id) && !targetPost,
   });
 
   if (query.isPending) {
@@ -59,6 +62,10 @@ export default function ReviewDetailScreen() {
   const criteria = review.criteria ?? [];
   const average = Number(aggregate?.average ?? 0);
   const count = Number(aggregate?.count ?? 0);
+  const permalink = review.permalink || targetPost?.permalink || fallbackPost.data?.link || '';
+  const reviewedTitle = targetPost?.title || stripTitle(fallbackPost.data?.title.rendered ?? '');
+  const reviewedSlug = targetPost?.slug || fallbackPost.data?.slug;
+  const editorialContent = targetPost?.contentHtml || '';
 
   const helpful = async () => {
     if (!user) {
@@ -78,9 +85,8 @@ export default function ReviewDetailScreen() {
   };
 
   const share = () => {
-    const title = review.review_title || 'Community review';
-    const url = review.permalink || (post.data?.link ?? '');
-    void Share.share({ message: url ? `${title}\n${url}` : title, url: url || undefined });
+    const title = review.review_title || reviewedTitle || 'Community review';
+    void Share.share({ message: permalink ? `${title}\n${permalink}` : title, url: permalink || undefined });
   };
 
   return (
@@ -97,36 +103,55 @@ export default function ReviewDetailScreen() {
           }
         />
 
+        {targetPost?.imageUrl ? (
+          <Image source={targetPost.imageUrl} style={styles.hero} contentFit="cover" />
+        ) : null}
+
         <Card>
           <View style={styles.header}>
             <Avatar name={review.author_name || 'Member'} uri={review.author_avatar} size={44} />
             <View style={{ flex: 1 }}>
               <Text style={styles.author}>{review.author_name || 'Community member'}</Text>
-              <Text style={styles.muted}>{formatDate(review.created_at)}</Text>
+              <Text style={styles.muted}>
+                {formatDate(review.created_at)}
+                {review.updated_at && review.updated_at !== review.created_at
+                  ? ` · updated ${formatDate(review.updated_at)}`
+                  : ''}
+              </Text>
             </View>
             <Rating value={review.rating} size={15} />
           </View>
 
+          {reviewedTitle ? <Text style={styles.reviewedItem}>Reviewing: {reviewedTitle}</Text> : null}
           {review.review_title ? <Text style={styles.title}>{review.review_title}</Text> : null}
           {review.review_body ? <Text style={styles.body}>{review.review_body}</Text> : null}
 
           {review.verified_purchase ? (
-            <View style={styles.verified}>
+            <View style={styles.badgeRow}>
               <Ionicons name="checkmark-circle" size={16} color={theme.primary} />
-              <Text style={styles.verifiedText}>Verified experience</Text>
+              <Text style={styles.badgeText}>Verified experience</Text>
             </View>
           ) : null}
           {review.location ? <Text style={styles.muted}>Location: {review.location}</Text> : null}
+          {review.trust_level ? <Text style={styles.muted}>Trust level: {review.trust_level}</Text> : null}
+          {review.source ? <Text style={styles.source}>{review.source}</Text> : null}
         </Card>
+
+        {editorialContent ? (
+          <Card>
+            <Text style={styles.sectionTitle}>Editorial verdict</Text>
+            <ArticleHtml html={editorialContent} />
+          </Card>
+        ) : null}
 
         {criteria.length > 0 ? (
           <Card>
             <Text style={styles.sectionTitle}>Feature ratings</Text>
-            {criteria.map((criterion) => {
+            {criteria.map((criterion, index) => {
               const score = Number(criterion.score ?? 0);
               const max = Number(criterion.weight ?? 5) || 5;
               return (
-                <View key={criterion.key} style={styles.criterion}>
+                <View key={`${criterion.key}-${index}`} style={styles.criterion}>
                   <View style={styles.criterionTop}>
                     <Text style={styles.criterionLabel}>{criterion.label || criterion.key}</Text>
                     <Text style={styles.criterionScore}>{score}/{max}</Text>
@@ -145,17 +170,17 @@ export default function ReviewDetailScreen() {
           </Card>
         ) : null}
 
-        {(review.pros?.length || review.cons?.length) ? (
+        {review.pros?.length || review.cons?.length ? (
           <Card>
             <Text style={styles.sectionTitle}>Highlights</Text>
-            {review.pros?.map((pro) => (
-              <View key={`pro-${pro}`} style={styles.highlightRow}>
+            {review.pros?.map((pro, index) => (
+              <View key={`pro-${index}`} style={styles.highlightRow}>
                 <Ionicons name="add-circle-outline" size={17} color="#1E7A50" />
                 <Text style={styles.highlightText}>{pro}</Text>
               </View>
             ))}
-            {review.cons?.map((con) => (
-              <View key={`con-${con}`} style={styles.highlightRow}>
+            {review.cons?.map((con, index) => (
+              <View key={`con-${index}`} style={styles.highlightRow}>
                 <Ionicons name="remove-circle-outline" size={17} color="#B13A3A" />
                 <Text style={styles.highlightText}>{con}</Text>
               </View>
@@ -167,9 +192,11 @@ export default function ReviewDetailScreen() {
           <Card>
             <Text style={styles.sectionTitle}>Photos</Text>
             <View style={styles.mediaRow}>
-              {review.media.map((media) => (
-                <Image key={media.id} source={media.url} style={styles.media} contentFit="cover" />
-              ))}
+              {review.media
+                .filter((media) => Boolean(media?.url))
+                .map((media) => (
+                  <Image key={media.id || media.url} source={media.url} style={styles.media} contentFit="cover" />
+                ))}
             </View>
           </Card>
         ) : null}
@@ -185,11 +212,19 @@ export default function ReviewDetailScreen() {
           </Card>
         ) : null}
 
-        {post.data ? (
+        {reviewedSlug ? (
           <Button
-            title={`Open reviewed item: ${stripTitle(post.data.title.rendered)}`}
+            title={`Open reviewed item: ${reviewedTitle.slice(0, 70)}`}
             variant="secondary"
-            onPress={() => router.push({ pathname: '/post/[slug]', params: { slug: post.data!.slug } })}
+            onPress={() => router.push({ pathname: '/post/[slug]', params: { slug: reviewedSlug } })}
+          />
+        ) : null}
+
+        {permalink ? (
+          <Button
+            title="Read the full review on the website"
+            variant="secondary"
+            onPress={() => void openExternalUrl(permalink)}
           />
         ) : null}
 
@@ -212,13 +247,16 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: theme.background },
     content: { paddingHorizontal: spacing.md, paddingBottom: spacing.xxl },
+    hero: { width: '100%', height: 190, borderRadius: radius.lg, backgroundColor: theme.surfaceAlt },
     header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     author: { color: theme.text, fontWeight: '800', fontSize: 15 },
+    reviewedItem: { color: theme.primary, fontSize: 12, fontWeight: '700', marginTop: spacing.md },
     title: { color: theme.text, fontSize: 20, fontWeight: '800', marginTop: spacing.md },
     body: { color: theme.text, fontSize: 14, lineHeight: 21, marginTop: spacing.sm },
-    muted: { color: theme.textMuted, fontSize: 12 },
-    verified: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: spacing.md },
-    verifiedText: { color: theme.primary, fontSize: 12, fontWeight: '700' },
+    muted: { color: theme.textMuted, fontSize: 12, marginTop: 4 },
+    source: { color: theme.textMuted, fontSize: 10, fontWeight: '800', textTransform: 'uppercase', marginTop: spacing.sm },
+    badgeRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: spacing.md },
+    badgeText: { color: theme.primary, fontSize: 12, fontWeight: '700' },
     sectionTitle: { color: theme.text, fontSize: 16, fontWeight: '800', marginBottom: spacing.md },
     criterion: { marginBottom: spacing.md },
     criterionTop: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 },
