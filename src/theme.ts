@@ -4,6 +4,8 @@ const brand = {
   primary: '#E8543F',
   primaryDark: '#C63D2B',
   accent: '#F5A623',
+  /** Gistwheel brand blue, used for community content and links. */
+  community: '#176BC7',
   success: '#2E9E6B',
   danger: '#D64545',
 };

@@ -1,60 +1,331 @@
-import { useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
-import { Pressable } from 'react-native';
-import { WebView } from 'react-native-webview';
-import { SITE_URL } from '@/config';
-import { spacing, useAppTheme } from '@/theme';
+import { useRouter } from 'expo-router';
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { Button, EmptyState, ErrorState, LoadingState } from '@/components/ui';
+import { QUERY_KEYS } from '@/config';
+import {
+  GISTWHEEL_SITE_URL,
+  getGistwheelFeed,
+  type GistwheelFeedItem,
+} from '@/lib/gistwheelFeed';
+import { stripHtml } from '@/lib/html';
+import { radius, spacing, useAppTheme } from '@/theme';
 
-export default function SiteScreen() {
+export default function GistwheelScreen() {
   const theme = useAppTheme();
-  const [key, setKey] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const router = useRouter();
   const styles = makeStyles(theme);
+
+  const feed = useInfiniteQuery({
+    queryKey: [QUERY_KEYS.gistwheelFeed],
+    queryFn: ({ pageParam, signal }) =>
+      getGistwheelFeed({
+        cursor: (pageParam as string | undefined) ?? undefined,
+        perPage: 12,
+        signal,
+      }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => lastPage.nextCursor,
+  });
+
+  const items = feed.data?.pages.flatMap((page) => page.items) ?? [];
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <View style={styles.header}>
-        <View>
-          <Text style={styles.title}>Full website</Text>
-          <Text style={styles.subtitle}>Every page, exactly as on the web</Text>
-        </View>
-        <Pressable onPress={() => { setLoading(true); setKey((value) => value + 1); }} hitSlop={8}>
-          <Ionicons name="refresh" size={22} color={theme.text} />
-        </Pressable>
-      </View>
-      <View style={styles.webContainer}>
-        <WebView
-          key={key}
-          source={{ uri: SITE_URL }}
-          style={styles.web}
-          javaScriptEnabled
-          domStorageEnabled
-          allowsFullscreenVideo
-          startInLoadingState
-          renderLoading={() => (
-            <View style={styles.loading}>
-              <ActivityIndicator color={theme.primary} />
+      <FlatList
+        data={items}
+        keyExtractor={(item) => String(item.id)}
+        renderItem={({ item }) => <FeedCard item={item} />}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        ListHeaderComponent={
+          <View>
+            <View style={styles.header}>
+              <View>
+                <Text style={styles.title}>Gistwheel</Text>
+                <Text style={styles.subtitle}>Live community conversations</Text>
+              </View>
+              <Pressable
+                onPress={() => router.push({ pathname: '/web', params: { url: GISTWHEEL_SITE_URL } })}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Open full Gistwheel website"
+              >
+                <Ionicons name="open-outline" size={21} color={theme.text} />
+              </Pressable>
             </View>
-          )}
-          onLoadEnd={() => setLoading(false)}
-        />
-        {loading ? <View style={styles.loadingBar} /> : null}
-      </View>
+
+            <View style={styles.hero}>
+              <View style={styles.heroCopy}>
+                <Text style={styles.heroEyebrow}>COMMUNITY FEED</Text>
+                <Text style={styles.heroTitle}>Join the conversation.</Text>
+                <Text style={styles.heroSubtitle}>
+                  Fresh discussions from gistwheel.com, shown natively in the app.
+                </Text>
+              </View>
+              <View style={styles.heroArt}>
+                <Ionicons name="people-outline" size={30} color="#FFFFFF" />
+              </View>
+            </View>
+
+            {feed.isPending ? <LoadingState label="Loading Gistwheel discussions…" /> : null}
+            {feed.isError ? (
+              <ErrorState
+                message={feed.error instanceof Error ? feed.error.message : 'Could not load the community feed.'}
+                onRetry={() => feed.refetch()}
+              />
+            ) : null}
+            {feed.isSuccess && items.length === 0 ? (
+              <EmptyState
+                title="No discussions yet"
+                message="Check back soon for new community posts."
+              />
+            ) : null}
+          </View>
+        }
+        ListFooterComponent={
+          feed.hasNextPage ? (
+            <View style={styles.footer}>
+              <Button
+                title={feed.isFetchingNextPage ? 'Loading…' : 'Load more discussions'}
+                variant="secondary"
+                loading={feed.isFetchingNextPage}
+                onPress={() => feed.fetchNextPage()}
+              />
+            </View>
+          ) : undefined
+        }
+        refreshing={feed.isRefetching && !feed.isFetchingNextPage}
+        onRefresh={() => feed.refetch()}
+      />
     </SafeAreaView>
   );
+}
+
+function FeedCard({ item }: { item: GistwheelFeedItem }) {
+  const theme = useAppTheme();
+  const router = useRouter();
+  const styles = makeStyles(theme);
+
+  const meta = item.link_meta ?? {};
+  const authorName = item.author?.display_name?.trim() || 'Gistwheel member';
+  const title = meta.title?.trim() || 'Community discussion';
+  const body = stripHtml(item.content_html || item.content || '');
+  const description = meta.description ? stripHtml(meta.description) : '';
+  const imageUrl = resolveImage(meta.image) ?? resolveImage(meta.thumbnail);
+  const url = meta.url || item.link_url;
+  const pinned = Boolean(item.is_pinned || item.is_announcement);
+  const typeLabel = item.type
+    ? item.type.charAt(0).toUpperCase() + item.type.slice(1)
+    : 'Discussion';
+
+  const open = () => {
+    if (!url) return;
+    router.push({ pathname: '/web', params: { url } });
+  };
+
+  return (
+    <View style={styles.card}>
+      <View style={styles.cardTop}>
+        <View style={styles.avatar}>
+          <Text style={styles.avatarText}>{initials(authorName)}</Text>
+        </View>
+        <View style={styles.authorBlock}>
+          <Text style={styles.author} numberOfLines={1}>
+            {authorName}
+          </Text>
+          <Text style={styles.time} numberOfLines={1}>
+            {relativeTime(item.created_at_gmt || item.created_at)} · {typeLabel}
+          </Text>
+        </View>
+        {pinned ? <Ionicons name="pin" size={15} color={theme.primary} /> : null}
+      </View>
+
+      {body ? (
+        <Text style={styles.body} numberOfLines={3}>
+          {body}
+        </Text>
+      ) : null}
+
+      <Pressable
+        onPress={open}
+        style={({ pressed }) => [styles.linkCard, { opacity: pressed ? 0.85 : 1 }]}
+        android_ripple={{ color: theme.surfaceAlt }}
+      >
+        {imageUrl ? (
+          <Image source={imageUrl} style={styles.linkImage} contentFit="cover" transition={180} />
+        ) : null}
+        <View style={styles.linkBody}>
+          <Text style={styles.linkTitle} numberOfLines={2}>
+            {title}
+          </Text>
+          {description ? (
+            <Text style={styles.description} numberOfLines={2}>
+              {description}
+            </Text>
+          ) : null}
+          <View style={styles.linkFooter}>
+            <Text style={styles.linkAction}>Open discussion</Text>
+            <Ionicons name="arrow-forward" size={15} color={theme.community} />
+          </View>
+        </View>
+      </Pressable>
+
+      <View style={styles.stats}>
+        <View style={styles.stat}>
+          <Ionicons name="heart-outline" size={16} color={theme.textMuted} />
+          <Text style={styles.statText}>{formatCount(item.reaction_count)}</Text>
+        </View>
+        <View style={styles.stat}>
+          <Ionicons name="chatbubble-outline" size={16} color={theme.textMuted} />
+          <Text style={styles.statText}>{formatCount(item.comment_count)}</Text>
+        </View>
+        <View style={styles.stat}>
+          <Ionicons name="share-outline" size={16} color={theme.textMuted} />
+          <Text style={styles.statText}>{formatCount(item.share_count)}</Text>
+        </View>
+        <View style={styles.spaceType}>
+          <Text style={styles.spaceTypeText}>{item.space_type || 'Open'}</Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function resolveImage(value?: string): string | undefined {
+  if (!value) return undefined;
+  if (/^https?:\/\//i.test(value)) return value;
+  return `${GISTWHEEL_SITE_URL}${value.startsWith('/') ? '' : '/'}${value}`;
+}
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  const first = parts[0]?.[0] ?? 'G';
+  const last = parts.length > 1 ? parts[parts.length - 1]?.[0] ?? '' : '';
+  return `${first}${last}`.toUpperCase();
+}
+
+function relativeTime(value?: string): string {
+  if (!value) return 'recently';
+  const source = value.includes('T') ? value : `${value.replace(' ', 'T')}Z`;
+  const date = new Date(source);
+  if (Number.isNaN(date.getTime())) return 'recently';
+  const seconds = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
+  if (seconds < 60) return 'just now';
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+function formatCount(value?: number): string {
+  const count = Number(value ?? 0);
+  if (count >= 1000) return `${(count / 1000).toFixed(count >= 10000 ? 0 : 1)}k`;
+  return String(count);
 }
 
 function makeStyles(theme: ReturnType<typeof useAppTheme>) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: theme.background },
-    header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: spacing.md, paddingVertical: spacing.md },
-    title: { color: theme.text, fontSize: 20, fontWeight: '800' },
+    content: { paddingHorizontal: spacing.md, paddingBottom: spacing.xl },
+    header: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingTop: spacing.sm,
+      paddingBottom: spacing.md,
+    },
+    title: { color: theme.text, fontSize: 22, fontWeight: '800' },
     subtitle: { color: theme.textMuted, fontSize: 12, marginTop: 2 },
-    webContainer: { flex: 1, marginHorizontal: spacing.sm, marginBottom: spacing.sm, borderRadius: 12, overflow: 'hidden', backgroundColor: theme.surface },
-    web: { flex: 1, backgroundColor: theme.surface },
-    loading: { position: 'absolute', left: 0, right: 0, top: 80, alignItems: 'center' },
-    loadingBar: { position: 'absolute', top: 0, left: 0, right: 0, height: 2, backgroundColor: theme.primary },
+    hero: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: theme.community,
+      borderRadius: radius.lg,
+      padding: spacing.lg,
+      marginBottom: spacing.lg,
+    },
+    heroCopy: { flex: 1, paddingRight: spacing.md },
+    heroEyebrow: { color: '#FFD6CC', fontSize: 10, fontWeight: '900', letterSpacing: 1.2 },
+    heroTitle: { color: '#FFFFFF', fontSize: 21, fontWeight: '800', lineHeight: 27, marginTop: spacing.xs },
+    heroSubtitle: { color: '#DCEEFF', fontSize: 13, lineHeight: 19, marginTop: spacing.sm },
+    heroArt: {
+      width: 62,
+      height: 62,
+      borderRadius: 31,
+      backgroundColor: 'rgba(255,255,255,0.16)',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    card: {
+      backgroundColor: theme.surface,
+      borderWidth: 1,
+      borderColor: theme.border,
+      borderRadius: radius.lg,
+      padding: spacing.md,
+      marginBottom: spacing.md,
+      shadowColor: '#000000',
+      shadowOpacity: 0.05,
+      shadowRadius: 10,
+      shadowOffset: { width: 0, height: 3 },
+      elevation: 2,
+    },
+    cardTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+    avatar: {
+      width: 38,
+      height: 38,
+      borderRadius: 19,
+      backgroundColor: theme.community,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    avatarText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
+    authorBlock: { flex: 1 },
+    author: { color: theme.text, fontSize: 14, fontWeight: '700' },
+    time: { color: theme.textMuted, fontSize: 11, marginTop: 2 },
+    body: { color: theme.text, fontSize: 14, lineHeight: 20, marginTop: spacing.md },
+    linkCard: {
+      marginTop: spacing.md,
+      borderWidth: 1,
+      borderColor: theme.border,
+      borderRadius: radius.md,
+      overflow: 'hidden',
+      backgroundColor: theme.background,
+    },
+    linkImage: { width: '100%', height: 150, backgroundColor: theme.surfaceAlt },
+    linkBody: { padding: spacing.md },
+    linkTitle: { color: theme.text, fontSize: 15, fontWeight: '800', lineHeight: 21 },
+    description: { color: theme.textMuted, fontSize: 12, lineHeight: 18, marginTop: spacing.xs },
+    linkFooter: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      marginTop: spacing.sm,
+    },
+    linkAction: { color: theme.community, fontSize: 12, fontWeight: '800' },
+    stats: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.lg,
+      marginTop: spacing.md,
+    },
+    stat: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+    statText: { color: theme.textMuted, fontSize: 12 },
+    spaceType: {
+      marginLeft: 'auto',
+      backgroundColor: theme.surfaceAlt,
+      borderRadius: radius.pill,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 4,
+    },
+    spaceTypeText: { color: theme.textMuted, fontSize: 10, fontWeight: '700', textTransform: 'capitalize' },
+    footer: { marginTop: spacing.sm, marginBottom: spacing.md },
   });
 }

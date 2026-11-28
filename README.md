@@ -1,6 +1,8 @@
 # Mediamack for Android
 
-A React Native (Expo + TypeScript) client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). It provides native screens for the parts people use most, a full-website tab for everything else, and mobile extras: offline caching, bookmarks and an optional biometric app lock. Push notifications, in-app registration and native photo uploads are enabled when the optional companion plugin is active.
+![Mediamack banner](assets/banner.png)
+
+A React Native (Expo + TypeScript) client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). It provides native screens for reviews, a native Gistwheel community feed, and mobile extras: offline caching, bookmarks and an optional biometric app lock. Push notifications, in-app registration and native photo uploads are enabled when the optional companion plugin is active.
 
 The app is built for **direct APK distribution** from the website and third-party stores. Releases are published on GitHub and the app checks the GitHub Releases API for updates at launch.
 
@@ -9,7 +11,7 @@ The app is built for **direct APK distribution** from the website and third-part
 | Layer | Technology |
 | --- | --- |
 | App | Expo SDK 58, React Native 0.88, Expo Router, TypeScript |
-| Data | WordPress REST API (`/wp-json/wp/v2/*`) + Gistwheel REST API (`/wp-json/gistwheel/v1/*`) |
+| Data | WordPress REST API (`/wp-json/wp/v2/*`) + Gistwheel APIs (`/wp-json/gistwheel/v1/*`, `/wp-json/buddynext/v1/*`) |
 | WordPress companion plugin | Optional, private repository: `wp-content/plugins/mediamack-mobile/` on the site |
 | Capability detection | Public `/wp-json/` index (`namespaces`, `authentication.application_passwords`) |
 | Auth | Plugin bearer tokens when active; otherwise WordPress Application Passwords via Basic Auth |
@@ -113,7 +115,7 @@ npx eas-cli build --platform android --profile production
 
 ## Notes
 
-- The **Site** tab loads the real website in a WebView, so menus, ads and any feature not yet native remain available.
-- Article bodies are rendered locally with styled HTML for speed; links open inside the app's WebView or in the browser.
+- The **Gistwheel** tab renders the public community feed natively from `buddynext/v1/feed/explore`; the full website remains one tap away.
+- Article bodies are rendered locally with styled HTML and a resize-aware height, so images and embedded content do not get clipped.
 - Reviews use the existing Gistwheel REST API, including rating summaries, helpful votes and item requests.
 - Bookmarks and notification history are stored on the device; account data stays on the WordPress site.

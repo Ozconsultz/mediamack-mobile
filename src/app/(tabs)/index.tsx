@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -9,8 +9,7 @@ import { Button, Chip, EmptyState, ErrorState, LoadingState } from '@/components
 import { QUERY_KEYS } from '@/config';
 import { getBookmarks, toggleBookmark } from '@/lib/storage';
 import { getCategories, getPosts } from '@/lib/wp';
-import { spacing } from '@/theme';
-import { useAppTheme } from '@/theme';
+import { radius, spacing, useAppTheme } from '@/theme';
 
 export default function HomeScreen() {
   const theme = useAppTheme();
@@ -52,31 +51,68 @@ export default function HomeScreen() {
       <FlatList
         data={items}
         keyExtractor={(item) => String(item.id)}
-        renderItem={({ item }) => (
+        renderItem={({ item, index }) => (
           <PostCard
             post={item}
+            featured={index === 0}
             bookmarked={bookmarks.includes(item.id)}
             onToggleBookmark={handleBookmark}
           />
         )}
         contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
         ListHeaderComponent={
           <View>
-            <View style={styles.header}>
-              <View>
-                <Text style={styles.brand}>MEDIAMACK</Text>
-                <Text style={styles.tagline}>Honest reviews for everything worth your time</Text>
+            <View style={styles.topBar}>
+              <View style={styles.brand}>
+                <View style={styles.brandMark}>
+                  <Ionicons name="sparkles" size={17} color="#FFFFFF" />
+                </View>
+                <Text style={styles.brandText}>MEDIAMACK</Text>
               </View>
               <View style={styles.actions}>
-                <Pressable onPress={() => router.push('/search')} hitSlop={8}>
-                  <Ionicons name="search" size={23} color={theme.text} />
+                <Pressable
+                  onPress={() => router.push('/search')}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Search reviews"
+                >
+                  <Ionicons name="search" size={22} color={theme.text} />
                 </Pressable>
-                <Pressable onPress={() => router.push('/notifications')} hitSlop={8}>
-                  <Ionicons name="notifications-outline" size={23} color={theme.text} />
+                <Pressable
+                  onPress={() => router.push('/notifications')}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Notifications"
+                >
+                  <Ionicons name="notifications-outline" size={22} color={theme.text} />
                 </Pressable>
               </View>
             </View>
-            <View style={styles.chips}>
+
+            <View style={styles.hero}>
+              <View style={styles.heroCopy}>
+                <Text style={styles.heroEyebrow}>HONEST REVIEWS</Text>
+                <Text style={styles.heroTitle}>Find out what is worth your time.</Text>
+                <Text style={styles.heroSubtitle}>
+                  Real reviews and community discussions, all in one place.
+                </Text>
+              </View>
+              <View style={styles.heroArt}>
+                <Ionicons name="star" size={30} color={theme.accent} />
+              </View>
+            </View>
+
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Latest reviews</Text>
+              <Text style={styles.sectionMeta}>Updated regularly</Text>
+            </View>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.chips}
+            >
               <Chip label="All" active={category === undefined} onPress={() => setCategory(undefined)} />
               {categories.data?.map((item) => (
                 <Chip
@@ -86,7 +122,8 @@ export default function HomeScreen() {
                   onPress={() => setCategory(item.id)}
                 />
               ))}
-            </View>
+            </ScrollView>
+
             {posts.isPending ? <LoadingState label="Loading the latest reviews…" /> : null}
             {posts.isError ? (
               <ErrorState
@@ -101,12 +138,14 @@ export default function HomeScreen() {
         }
         ListFooterComponent={
           posts.hasNextPage ? (
-            <Button
-              title={posts.isFetchingNextPage ? 'Loading…' : 'Load more'}
-              variant="secondary"
-              loading={posts.isFetchingNextPage}
-              onPress={() => posts.fetchNextPage()}
-            />
+            <View style={styles.footer}>
+              <Button
+                title={posts.isFetchingNextPage ? 'Loading…' : 'Load more reviews'}
+                variant="secondary"
+                loading={posts.isFetchingNextPage}
+                onPress={() => posts.fetchNextPage()}
+              />
+            </View>
           ) : undefined
         }
         refreshing={posts.isRefetching && !posts.isFetchingNextPage}
@@ -120,10 +159,61 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: theme.background },
     content: { paddingHorizontal: spacing.md, paddingBottom: spacing.xl },
-    header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: spacing.lg },
-    brand: { color: theme.primary, fontSize: 13, fontWeight: '900', letterSpacing: 1.4 },
-    tagline: { color: theme.text, fontSize: 20, fontWeight: '800', marginTop: spacing.xs, maxWidth: 260 },
+    topBar: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingTop: spacing.sm,
+      paddingBottom: spacing.md,
+    },
+    brand: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+    brandMark: {
+      width: 32,
+      height: 32,
+      borderRadius: 10,
+      backgroundColor: theme.community,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    brandText: { color: theme.text, fontSize: 13, fontWeight: '900', letterSpacing: 1.3 },
     actions: { flexDirection: 'row', gap: spacing.lg },
-    chips: { flexDirection: 'row', flexWrap: 'wrap', marginBottom: spacing.md },
+    hero: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: theme.surface,
+      borderWidth: 1,
+      borderColor: theme.border,
+      borderRadius: radius.lg,
+      padding: spacing.lg,
+      marginBottom: spacing.lg,
+      shadowColor: '#000000',
+      shadowOpacity: 0.05,
+      shadowRadius: 10,
+      shadowOffset: { width: 0, height: 3 },
+      elevation: 2,
+    },
+    heroCopy: { flex: 1, paddingRight: spacing.md },
+    heroEyebrow: { color: theme.primary, fontSize: 10, fontWeight: '900', letterSpacing: 1.2 },
+    heroTitle: { color: theme.text, fontSize: 21, fontWeight: '800', lineHeight: 27, marginTop: spacing.xs },
+    heroSubtitle: { color: theme.textMuted, fontSize: 13, lineHeight: 19, marginTop: spacing.sm },
+    heroArt: {
+      width: 62,
+      height: 62,
+      borderRadius: 31,
+      backgroundColor: theme.surfaceAlt,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    sectionHeader: {
+      flexDirection: 'row',
+      alignItems: 'baseline',
+      justifyContent: 'space-between',
+      marginBottom: spacing.sm,
+    },
+    sectionTitle: { color: theme.text, fontSize: 17, fontWeight: '800' },
+    sectionMeta: { color: theme.textMuted, fontSize: 11 },
+    chips: { paddingRight: spacing.md, marginBottom: spacing.sm },
+    footer: { marginTop: spacing.sm, marginBottom: spacing.md },
   });
 }

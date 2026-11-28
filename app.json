@@ -2,18 +2,23 @@
   "expo": {
     "name": "Mediamack",
     "slug": "mediamack-mobile",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "scheme": "mediamack",
     "owner": "ozconsultz",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#176BC7"
+    },
     "plugins": [
       "expo-router",
       [
         "expo-notifications",
         {
-          "color": "#111827"
+          "color": "#176BC7"
         }
       ],
       [
@@ -32,7 +37,7 @@
     ],
     "android": {
       "package": "com.gistwheel.mediamack",
-      "versionCode": 2,
+      "versionCode": 3,
       "permissions": [
         "CAMERA",
         "READ_MEDIA_IMAGES",
@@ -41,7 +46,7 @@
         "VIBRATE"
       ],
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#EAF3FB",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"

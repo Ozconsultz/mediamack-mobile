@@ -33,4 +33,5 @@ export const QUERY_KEYS = {
   search: 'search',
   requests: 'requests',
   bookmarks: 'bookmarks',
+  gistwheelFeed: 'gistwheel-feed',
 } as const;
