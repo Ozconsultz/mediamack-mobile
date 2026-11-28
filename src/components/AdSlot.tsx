@@ -1,16 +1,14 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import mobileAds, {
-  BannerAd,
-  BannerAdSize,
-  type RequestOptions,
-} from 'react-native-google-mobile-ads';
 import { useServer } from '@/context/ServerContext';
 import { radius, spacing, useAppTheme } from '@/theme';
 
+type AdsModule = typeof import('react-native-google-mobile-ads');
+
 /**
- * Real native AdMob banner slot. Nothing renders until the website supplies
- * an enabled ads config and a concrete ad unit ID. No WebView or ad scripts.
+ * Native AdMob slot. The module is loaded only after the website supplies an
+ * enabled ads config with a real unit ID, so a missing/native-incompatible ads
+ * module can never crash the app at startup while ads are disabled.
  */
 export function AdSlot({
   label = 'Sponsored',
@@ -29,22 +27,25 @@ export function AdSlot({
     | undefined;
   const adUnitId = String(ads?.bannerId ?? ads?.nativeId ?? '').trim();
   const enabled = Boolean(ads?.enabled && adUnitId);
+  const [adsModule, setAdsModule] = useState<AdsModule | null>(null);
 
   useEffect(() => {
     if (!enabled) return;
     try {
-      void Promise.resolve(mobileAds().initialize()).catch(() => undefined);
+      // Static require keeps Metro happy while still deferring native module
+      // evaluation until the feature is actually enabled by the server.
+      const loaded = require('react-native-google-mobile-ads') as AdsModule;
+      setAdsModule(loaded);
+      void Promise.resolve(loaded.default().initialize()).catch(() => undefined);
     } catch {
-      // Native ads are unavailable in Expo Go or before a native rebuild.
+      setAdsModule(null);
     }
   }, [enabled]);
 
-  if (!enabled) return null;
+  if (!enabled || !adsModule) return null;
 
+  const { BannerAd, BannerAdSize } = adsModule;
   const size = height >= 100 ? BannerAdSize.LARGE_BANNER : BannerAdSize.BANNER;
-  const requestOptions: RequestOptions = {
-    requestNonPersonalizedAdsOnly: true,
-  };
 
   return (
     <View
@@ -54,7 +55,7 @@ export function AdSlot({
       <BannerAd
         unitId={adUnitId}
         size={size}
-        requestOptions={requestOptions}
+        requestOptions={{ requestNonPersonalizedAdsOnly: true }}
         onAdFailedToLoad={() => undefined}
       />
     </View>

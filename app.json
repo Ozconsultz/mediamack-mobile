@@ -2,7 +2,7 @@
   "expo": {
     "name": "Mediamack",
     "slug": "mediamack-mobile",
-    "version": "1.4.0",
+    "version": "1.4.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -37,7 +37,7 @@
     ],
     "android": {
       "package": "com.gistwheel.mediamack",
-      "versionCode": 8,
+      "versionCode": 9,
       "permissions": [
         "CAMERA",
         "READ_MEDIA_IMAGES",
