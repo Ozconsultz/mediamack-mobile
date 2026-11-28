@@ -17,7 +17,9 @@ import {
   OAUTH_DISCOVERY,
   OAUTH_REDIRECT_URI,
   OAUTH_SCOPES,
+  requestEmailOtp,
   startProviderHandoff,
+  verifyEmailOtp,
   type OAuthProvider,
   type UnifiedAuthProvider,
 } from '@/lib/unifiedAuth';
@@ -26,19 +28,32 @@ import { radius, spacing, useAppTheme } from '@/theme';
 export default function LoginScreen() {
   const params = useLocalSearchParams<{ next?: string }>();
   const router = useRouter();
-  const { signIn, signInWithProvider } = useAuth();
+  const { signIn, signInWithProvider, completeSession } = useAuth();
   const { capabilities, loading: detecting } = useServer();
   const theme = useAppTheme();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [otpMode, setOtpMode] = useState(false);
+  const [otpEmail, setOtpEmail] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const styles = makeStyles(theme);
   const tokenMode = capabilities.tokenAuth;
   const next = decode(params.next);
+  const remoteAuth = capabilities.config?.auth;
+  const googleClientId = remoteAuth?.google?.clientId || OAUTH_CLIENT_IDS.google;
+  const linkedinClientId = remoteAuth?.linkedin?.clientId || OAUTH_CLIENT_IDS.linkedin;
+  const providerReady = (provider: UnifiedAuthProvider) => {
+    const flag = capabilities.config?.features?.[provider];
+    if (typeof flag === 'boolean') return flag;
+    return isProviderConfigured(provider);
+  };
+  const otpReady = capabilities.config?.features?.otp ?? true;
 
   const [googleRequest, googleResponse, promptGoogle] = useAuthRequest(
     {
-      clientId: OAUTH_CLIENT_IDS.google || 'unconfigured',
+      clientId: googleClientId || 'unconfigured',
       redirectUri: OAUTH_REDIRECT_URI,
       scopes: OAUTH_SCOPES.google,
       responseType: ResponseType.Code,
@@ -48,7 +63,7 @@ export default function LoginScreen() {
   );
   const [linkedinRequest, linkedinResponse, promptLinkedin] = useAuthRequest(
     {
-      clientId: OAUTH_CLIENT_IDS.linkedin || 'unconfigured',
+      clientId: linkedinClientId || 'unconfigured',
       redirectUri: OAUTH_REDIRECT_URI,
       scopes: OAUTH_SCOPES.linkedin,
       responseType: ResponseType.Code,
@@ -126,6 +141,40 @@ export default function LoginScreen() {
     }
   };
 
+  const sendOtp = async () => {
+    if (!otpEmail.trim()) {
+      Alert.alert('Email required', 'Enter your email address to receive a sign-in code.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await requestEmailOtp(otpEmail);
+      setOtpSent(true);
+      Alert.alert('Code sent', result.message ?? 'Check your inbox for the six-digit code.');
+    } catch (error) {
+      Alert.alert('Could not send code', error instanceof Error ? error.message : 'Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const verifyOtp = async () => {
+    if (!otpEmail.trim() || otpCode.trim().length < 6) {
+      Alert.alert('Code required', 'Enter the six-digit code from your email.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const session = await verifyEmailOtp(otpEmail, otpCode);
+      completeSession(session.user, session.mode);
+      router.replace(next || '/(tabs)/profile');
+    } catch (error) {
+      Alert.alert('Sign in failed', error instanceof Error ? error.message : 'Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const startHandoff = async (provider: 'passkey' | 'telegram') => {
     if (!isProviderConfigured(provider)) {
       Alert.alert(
@@ -136,7 +185,8 @@ export default function LoginScreen() {
     }
     setBusy(true);
     try {
-      const opened = await startProviderHandoff(provider);
+      const url = provider === 'passkey' ? remoteAuth?.passkey?.url : remoteAuth?.telegram?.url;
+      const opened = await startProviderHandoff(provider, url);
       if (!opened) Alert.alert('Could not open sign in', 'The sign in page could not be opened.');
     } finally {
       setBusy(false);
@@ -155,10 +205,10 @@ export default function LoginScreen() {
   };
 
   const anyProviderConfigured =
-    isProviderConfigured('google') ||
-    isProviderConfigured('linkedin') ||
-    isProviderConfigured('passkey') ||
-    isProviderConfigured('telegram');
+    providerReady('google') ||
+    providerReady('linkedin') ||
+    providerReady('passkey') ||
+    providerReady('telegram');
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -212,6 +262,66 @@ export default function LoginScreen() {
           disabled={detecting || busy}
         />
 
+        {otpReady ? (
+          <View style={styles.otpBlock}>
+            <PressableLink
+              label={otpMode ? 'Use your password instead' : 'Sign in with a one-time code'}
+              onPress={() => setOtpMode((value) => !value)}
+              style={styles.link}
+            />
+            {otpMode ? (
+              <>
+                {!otpSent ? (
+                  <>
+                    <Text style={styles.label}>Email address</Text>
+                    <TextInput
+                      value={otpEmail}
+                      onChangeText={setOtpEmail}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      keyboardType="email-address"
+                      style={styles.input}
+                      placeholder="you@example.com"
+                      placeholderTextColor={theme.textMuted}
+                    />
+                    <Button
+                      title="Send sign-in code"
+                      variant="secondary"
+                      onPress={() => void sendOtp()}
+                      loading={busy}
+                      disabled={busy}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <Text style={styles.label}>Six-digit code sent to {otpEmail}</Text>
+                    <TextInput
+                      value={otpCode}
+                      onChangeText={setOtpCode}
+                      keyboardType="number-pad"
+                      maxLength={6}
+                      style={styles.input}
+                      placeholder="000000"
+                      placeholderTextColor={theme.textMuted}
+                    />
+                    <Button
+                      title="Verify and sign in"
+                      onPress={() => void verifyOtp()}
+                      loading={busy}
+                      disabled={busy}
+                    />
+                    <PressableLink
+                      label="Send a new code"
+                      onPress={() => void sendOtp()}
+                      style={styles.link}
+                    />
+                  </>
+                )}
+              </>
+            ) : null}
+          </View>
+        ) : null}
+
         <View style={styles.orRow}>
           <View style={styles.orLine} />
           <Text style={styles.orText}>or continue with</Text>
@@ -221,28 +331,28 @@ export default function LoginScreen() {
         <ProviderButton
           label="Google"
           icon="logo-google"
-          configured={isProviderConfigured('google')}
+          configured={providerReady('google')}
           disabled={busy}
           onPress={() => startOAuth('google')}
         />
         <ProviderButton
           label="LinkedIn"
           icon="logo-linkedin"
-          configured={isProviderConfigured('linkedin')}
+          configured={providerReady('linkedin')}
           disabled={busy}
           onPress={() => startOAuth('linkedin')}
         />
         <ProviderButton
           label="Passkey"
           icon="finger-print"
-          configured={isProviderConfigured('passkey')}
+          configured={providerReady('passkey')}
           disabled={busy}
           onPress={() => void startHandoff('passkey')}
         />
         <ProviderButton
           label="Telegram"
           icon="paper-plane"
-          configured={isProviderConfigured('telegram')}
+          configured={providerReady('telegram')}
           disabled={busy}
           onPress={() => void startHandoff('telegram')}
         />
@@ -355,6 +465,7 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
       color: theme.text,
     },
     link: { alignSelf: 'center', padding: spacing.md },
+    otpBlock: { marginTop: spacing.xs, marginBottom: spacing.xs },
     orRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginVertical: spacing.lg },
     orLine: { flex: 1, height: 1, backgroundColor: theme.border },
     orText: { color: theme.textMuted, fontSize: 12 },

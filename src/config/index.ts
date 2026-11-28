@@ -31,10 +31,12 @@ export const QUERY_KEYS = {
   post: 'post',
   categories: 'categories',
   reviews: 'reviews',
+  reviewDetail: 'review-detail',
   reviewSummary: 'review-summary',
   users: 'users',
   search: 'search',
   requests: 'requests',
   bookmarks: 'bookmarks',
   gistwheelFeed: 'gistwheel-feed',
+  gistwheelArticles: 'gistwheel-articles',
 } as const;

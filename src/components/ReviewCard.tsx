@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatDate } from '@/lib/html';
 import type { Review } from '@/lib/types';
 import { useAppTheme, radius, spacing } from '@/theme';
@@ -9,17 +9,25 @@ export function ReviewCard({
   review,
   authorName,
   authorAvatar,
+  onPress,
 }: {
   review: Review;
   authorName?: string;
   authorAvatar?: string;
+  onPress?: () => void;
 }) {
   const theme = useAppTheme();
   const styles = makeStyles(theme);
   const name = authorName || review.author_name || 'Community member';
 
   return (
-    <View style={styles.card}>
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress}
+      style={({ pressed }) => [styles.card, onPress && pressed ? { opacity: 0.88 } : null]}
+      android_ripple={onPress ? { color: theme.surfaceAlt } : undefined}
+      accessibilityRole={onPress ? 'button' : undefined}
+    >
       <View style={styles.header}>
         <Avatar name={name} uri={authorAvatar || review.author_avatar} size={34} />
         <View style={{ flex: 1 }}>
@@ -48,7 +56,7 @@ export function ReviewCard({
           ))}
         </View>
       ) : null}
-    </View>
+    </Pressable>
   );
 }
 

@@ -3,6 +3,7 @@ import {
   clearTokens,
   getAccessToken,
   getAuthMode,
+  getBridgeToken,
   getBasicAuthorizationHeader,
   getRefreshToken,
   saveTokens,
@@ -167,6 +168,16 @@ export async function request<T>(options: RequestOptions): Promise<ApiResponse<T
         mode === 'bridge'
           ? { 'X-Gistwheel-Bridge-Token': token }
           : { Authorization: `Bearer ${token}` };
+    }
+  }
+
+  // A plugin session can also carry a bridge token. Sending both headers lets
+  // one signed-in user review Mediamack posts and read Gistwheel messages
+  // without signing in twice.
+  if (options.auth && mode !== 'bridge') {
+    const bridgeToken = await getBridgeToken();
+    if (bridgeToken) {
+      authHeaders = { ...(authHeaders ?? {}), 'X-Gistwheel-Bridge-Token': bridgeToken };
     }
   }
 

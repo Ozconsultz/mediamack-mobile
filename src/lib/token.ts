@@ -2,6 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 
 const ACCESS_TOKEN_KEY = 'mediamack.accessToken';
 const REFRESH_TOKEN_KEY = 'mediamack.refreshToken';
+const BRIDGE_TOKEN_KEY = 'mediamack.bridgeToken';
 const BASIC_USER_KEY = 'mediamack.basicUser';
 const BASIC_PASSWORD_KEY = 'mediamack.basicPassword';
 const AUTH_MODE_KEY = 'mediamack.authMode';
@@ -34,8 +35,22 @@ export async function saveBridgeToken(token: string): Promise<void> {
   await Promise.all([
     SecureStore.setItemAsync(ACCESS_TOKEN_KEY, token),
     SecureStore.setItemAsync(REFRESH_TOKEN_KEY, ''),
+    SecureStore.setItemAsync(BRIDGE_TOKEN_KEY, token),
     SecureStore.setItemAsync(AUTH_MODE_KEY, 'bridge'),
   ]);
+}
+
+/** Stores a bridge token alongside a normal plugin session. */
+export async function saveBridgeSessionToken(token: string): Promise<void> {
+  await SecureStore.setItemAsync(BRIDGE_TOKEN_KEY, token);
+}
+
+export async function getBridgeToken(): Promise<string | null> {
+  return read(BRIDGE_TOKEN_KEY);
+}
+
+export async function clearBridgeToken(): Promise<void> {
+  await SecureStore.deleteItemAsync(BRIDGE_TOKEN_KEY);
 }
 
 export async function saveBasicCredentials(username: string, appPassword: string): Promise<void> {
@@ -73,6 +88,7 @@ export async function clearTokens(): Promise<void> {
   await Promise.all([
     SecureStore.deleteItemAsync(ACCESS_TOKEN_KEY),
     SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY),
+    SecureStore.deleteItemAsync(BRIDGE_TOKEN_KEY),
     SecureStore.deleteItemAsync(BASIC_USER_KEY),
     SecureStore.deleteItemAsync(BASIC_PASSWORD_KEY),
     SecureStore.deleteItemAsync(AUTH_MODE_KEY),

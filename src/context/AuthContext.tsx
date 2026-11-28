@@ -6,6 +6,7 @@ import {
   logout as apiLogout,
   register as apiRegister,
   restoreSession,
+  upgradeBridgeSession,
 } from '@/lib/auth';
 import { useServer } from './ServerContext';
 import { saveBridgeToken, type AuthMode } from '@/lib/token';
@@ -22,6 +23,7 @@ interface AuthContextValue {
     credential?: string | Record<string, unknown>,
   ) => Promise<void>;
   completeProviderSignIn: (token: string, user: AppUser) => Promise<void>;
+  completeSession: (user: AppUser, mode?: AuthMode) => void;
   signUp: (input: { username: string; email: string; password: string }) => Promise<void>;
   signOut: () => Promise<void>;
   setUser: (user: AppUser | null) => void;
@@ -41,7 +43,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .then((session) => {
         if (!active) return;
         setUser(session?.user ?? null);
-        if (session) setMode(session.mode);
+        if (session) {
+          setMode(session.mode);
+          if (session.mode === 'token') void upgradeBridgeSession();
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -60,6 +65,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           : await apiLogin(identifier, password);
       setUser(signedInUser);
       setMode(activeMode);
+      if (activeMode === 'token') void upgradeBridgeSession();
     },
     [capabilities.tokenAuth],
   );
@@ -72,6 +78,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const session = await exchangeUnifiedAuth(provider, credential);
       setUser(session.user);
       setMode(session.mode);
+      if (session.mode === 'token') void upgradeBridgeSession();
     },
     [],
   );
@@ -82,10 +89,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setMode('bridge');
   }, []);
 
+  const completeSession = useCallback((nextUser: AppUser, nextMode: AuthMode = 'token') => {
+    setUser(nextUser);
+    setMode(nextMode);
+    if (nextMode === 'token') void upgradeBridgeSession();
+  }, []);
+
   const signUp = useCallback(async (input: { username: string; email: string; password: string }) => {
     const signedInUser = await apiRegister(input);
     setUser(signedInUser);
     setMode('token');
+    void upgradeBridgeSession();
   }, []);
 
   const signOut = useCallback(async () => {
@@ -102,11 +116,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signIn,
       signInWithProvider,
       completeProviderSignIn,
+      completeSession,
       signUp,
       signOut,
       setUser,
     }),
-    [user, mode, loading, signIn, signInWithProvider, completeProviderSignIn, signUp, signOut],
+    [user, mode, loading, signIn, signInWithProvider, completeProviderSignIn, completeSession, signUp, signOut],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

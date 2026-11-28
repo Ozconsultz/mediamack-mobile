@@ -91,10 +91,12 @@ export interface Review {
   created_at: string;
   helpful_count?: number;
   media_ids?: number[];
+  media?: Array<{ id: number; url: string }>;
   pros?: string[];
   cons?: string[];
   location?: string;
   verified_purchase?: boolean;
+  permalink?: string;
   criteria?: ReviewCriterion[];
 }
 

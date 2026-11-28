@@ -5,6 +5,7 @@ import {
   getAuthMode,
   getBasicCredentials,
   saveBasicCredentials,
+  saveBridgeSessionToken,
   saveTokens,
   type AuthMode,
 } from './token';
@@ -65,6 +66,26 @@ export async function register(input: {
   });
   await saveTokens(session.accessToken, session.refreshToken);
   return session.user;
+}
+
+/**
+ * Upgrades the current plugin session with a bridge token for community
+ * features. Failures are non-fatal: reviews and reading still work.
+ */
+export async function upgradeBridgeSession(): Promise<boolean> {
+  if ((await getAuthMode()) !== 'token') return false;
+  try {
+    const session = await requestData<{ token?: string }>({
+      path: '/mediamack/v1/auth/bridge-token',
+      method: 'POST',
+      auth: true,
+    });
+    if (!session.token) return false;
+    await saveBridgeSessionToken(session.token);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Reads the user behind a Gistwheel bridge SSO token. */

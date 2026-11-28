@@ -1,7 +1,19 @@
 import { pagination, request, requestData } from './http';
-import type { Review, ReviewDraft, ReviewRequest, ReviewSummary } from './types';
+import type {
+  Review,
+  ReviewAggregate,
+  ReviewDraft,
+  ReviewRequest,
+  ReviewSummary,
+} from './types';
 
 const NS = '/gistwheel/v1';
+const APP_NS = '/mediamack/v1';
+
+export interface ReviewDetail {
+  review: Review;
+  aggregate?: ReviewAggregate;
+}
 
 export interface ReviewQuery {
   targetPostId?: number;
@@ -29,6 +41,14 @@ export async function getReviews(query: ReviewQuery = {}, signal?: AbortSignal) 
     signal,
   });
   return { reviews: response.data, page: query.page ?? 1, ...pagination(response.headers) };
+}
+
+/** Full review detail from the companion plugin adapter. */
+export async function getReviewDetail(id: number, signal?: AbortSignal): Promise<ReviewDetail> {
+  return requestData<ReviewDetail>({
+    path: `${APP_NS}/app/reviews/${id}`,
+    signal,
+  });
 }
 
 export async function getReviewSummary(postId: number, signal?: AbortSignal): Promise<ReviewSummary | null> {

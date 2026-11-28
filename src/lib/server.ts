@@ -15,6 +15,46 @@ export interface ServerCapabilities {
   pluginUploads: boolean;
   /** Device token registration and send-on-publish require the plugin. */
   push: boolean;
+  /** Remote configuration returned by the companion plugin. */
+  config?: RemoteAppConfig;
+}
+
+export interface RemoteProviderConfig {
+  enabled?: boolean;
+  clientId?: string;
+  url?: string;
+}
+
+export interface RemoteAppConfig {
+  features?: {
+    otp?: boolean;
+    google?: boolean;
+    linkedin?: boolean;
+    passkey?: boolean;
+    telegram?: boolean;
+    bridge?: boolean;
+    messages?: boolean;
+    reviews?: boolean;
+    articles?: boolean;
+    [key: string]: boolean | undefined;
+  };
+  auth?: {
+    google?: RemoteProviderConfig;
+    linkedin?: RemoteProviderConfig;
+    otp?: RemoteProviderConfig;
+    passkey?: RemoteProviderConfig;
+    telegram?: RemoteProviderConfig;
+    [key: string]: RemoteProviderConfig | undefined;
+  };
+  ads?: {
+    enabled?: boolean;
+    appId?: string;
+    bannerId?: string;
+    nativeId?: string;
+    interstitialId?: string;
+    [key: string]: boolean | string | undefined;
+  };
+  [key: string]: unknown;
 }
 
 interface WpApiRoot {
@@ -53,6 +93,15 @@ export async function detectServerCapabilities(): Promise<ServerCapabilities> {
       root.authentication?.application_passwords ?? root.authentication?.['application-passwords'],
     );
 
+    let config: RemoteAppConfig | undefined;
+    if (plugin) {
+      try {
+        config = await requestData<RemoteAppConfig>({ path: '/mediamack/v1/config', timeoutMs: 15000 });
+      } catch {
+        config = undefined;
+      }
+    }
+
     return {
       plugin,
       applicationPasswords,
@@ -60,6 +109,7 @@ export async function detectServerCapabilities(): Promise<ServerCapabilities> {
       registration: plugin,
       pluginUploads: plugin,
       push: plugin,
+      config,
     };
   } catch {
     return FALLBACK;

@@ -172,7 +172,11 @@ export default function PostScreen() {
           <View style={styles.reviewsBlock}>
             <Text style={styles.sectionTitle}>Recent reviews</Text>
             {reviews.data.reviews.map((review) => (
-              <ReviewCard key={review.id} review={review} />
+              <ReviewCard
+                key={review.id}
+                review={review}
+                onPress={() => router.push({ pathname: '/review/[id]', params: { id: String(review.id) } })}
+              />
             ))}
           </View>
         ) : null}

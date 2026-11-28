@@ -45,11 +45,15 @@ export function isProviderConfigured(provider: UnifiedAuthProvider): boolean {
 }
 
 /** Opens a server-managed passkey or Telegram handoff in the platform browser. */
-export async function startProviderHandoff(provider: 'passkey' | 'telegram'): Promise<boolean> {
+export async function startProviderHandoff(
+  provider: 'passkey' | 'telegram',
+  urlOverride?: string,
+): Promise<boolean> {
   const value =
-    provider === 'passkey'
+    urlOverride ??
+    (provider === 'passkey'
       ? process.env.EXPO_PUBLIC_PASSKEY_URL
-      : process.env.EXPO_PUBLIC_TELEGRAM_AUTH_URL;
+      : process.env.EXPO_PUBLIC_TELEGRAM_AUTH_URL);
   return value ? openExternalUrl(value) : false;
 }
 
@@ -140,6 +144,35 @@ export function parseAuthCallbackUrl(url: string): { token: string; user: AppUse
   } catch {
     return null;
   }
+}
+
+/**
+ * Requests a server-generated one-time code. The server owns rate limiting and
+ * expiry; no secret or code is stored in the app.
+ */
+export async function requestEmailOtp(email: string): Promise<{ message?: string; expiresIn?: number }> {
+  return requestData<{ message?: string; expiresIn?: number }>({
+    path: '/mediamack/v1/auth/otp/request',
+    method: 'POST',
+    body: { email: email.trim() },
+  });
+}
+
+/** Verifies an email code and saves the returned plugin session. */
+export async function verifyEmailOtp(email: string, code: string): Promise<{ user: AppUser; mode: AuthMode }> {
+  const session = await requestData<{
+    accessToken: string;
+    refreshToken: string;
+    user: Record<string, unknown>;
+  }>({
+    path: '/mediamack/v1/auth/otp/verify',
+    method: 'POST',
+    body: { email: email.trim(), code: code.trim() },
+  });
+
+  if (!session.accessToken) throw new Error('The sign-in response did not include a token.');
+  await saveTokens(session.accessToken, session.refreshToken ?? '');
+  return { user: normalizeUser(session.user), mode: 'token' };
 }
 
 export function labelFor(provider: UnifiedAuthProvider): string {

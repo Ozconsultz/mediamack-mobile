@@ -1,14 +1,17 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FlashList } from '@shopify/flash-list';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useRouter } from 'expo-router';
 import { AppHeader } from '@/components/AppHeader';
 import { Avatar } from '@/components/Avatar';
+import { GistwheelArticleCard } from '@/components/GistwheelArticleCard';
 import { Button, EmptyState, ErrorState, LoadingState } from '@/components/ui';
 import { QUERY_KEYS } from '@/config';
 import { openExternalUrl } from '@/lib/browser';
+import { getGistwheelArticles } from '@/lib/gistwheelArticles';
 import {
   GISTWHEEL_SITE_URL,
   getGistwheelFeed,
@@ -20,6 +23,13 @@ import { radius, spacing, useAppTheme } from '@/theme';
 export default function GistwheelScreen() {
   const theme = useAppTheme();
   const styles = makeStyles(theme);
+  const router = useRouter();
+
+  const articles = useQuery({
+    queryKey: [QUERY_KEYS.gistwheelArticles],
+    queryFn: ({ signal }) => getGistwheelArticles({ perPage: 8, signal }),
+    staleTime: 10 * 60 * 1000,
+  });
 
   const feed = useInfiniteQuery({
     queryKey: [QUERY_KEYS.gistwheelFeed],
@@ -73,6 +83,41 @@ export default function GistwheelScreen() {
               </View>
             </View>
 
+            <View style={styles.sectionHeader}>
+              <View>
+                <Text style={styles.sectionEyebrow}>NATIVE READING</Text>
+                <Text style={styles.sectionTitle}>Latest Gistwheel articles</Text>
+              </View>
+              {articles.isSuccess && (articles.data?.length ?? 0) > 0 ? (
+                <Ionicons name="arrow-forward" size={17} color={theme.primary} />
+              ) : null}
+            </View>
+            {articles.isPending ? <LoadingState label="Loading articles…" /> : null}
+            {articles.isError ? (
+              <ErrorState
+                message="Articles could not be loaded right now."
+                onRetry={() => articles.refetch()}
+              />
+            ) : null}
+            {articles.isSuccess && (articles.data?.length ?? 0) > 0 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.articleRow}
+              >
+                {articles.data?.map((post) => (
+                  <GistwheelArticleCard key={post.id} post={post} />
+                ))}
+              </ScrollView>
+            ) : null}
+
+            <View style={styles.sectionHeader}>
+              <View>
+                <Text style={styles.sectionEyebrow}>COMMUNITY</Text>
+                <Text style={styles.sectionTitle}>Discussions</Text>
+              </View>
+            </View>
+
             {feed.isPending ? <LoadingState label="Loading Gistwheel discussions…" /> : null}
             {feed.isError ? (
               <ErrorState
@@ -110,6 +155,7 @@ export default function GistwheelScreen() {
 function FeedCard({ item }: { item: GistwheelFeedItem }) {
   const theme = useAppTheme();
   const styles = makeStyles(theme);
+  const router = useRouter();
 
   const meta = item.link_meta ?? {};
   const authorName = item.author?.display_name?.trim() || 'Gistwheel member';
@@ -124,11 +170,24 @@ function FeedCard({ item }: { item: GistwheelFeedItem }) {
     : 'Discussion';
 
   const open = () => {
+    if (meta.post_id) {
+      router.push({
+        pathname: '/gistwheel/article/[id]',
+        params: { id: String(meta.post_id) },
+      });
+      return;
+    }
     if (url) void openExternalUrl(url);
   };
 
   return (
-    <View style={styles.card}>
+    <Pressable
+      onPress={open}
+      disabled={!meta.post_id && !url}
+      style={({ pressed }) => [styles.card, pressed ? { opacity: 0.92 } : null]}
+      android_ripple={{ color: theme.surfaceAlt }}
+      accessibilityRole="button"
+    >
       <View style={styles.cardTop}>
         <Avatar name={authorName} uri={item.author?.avatar_url} size={36} />
         <View style={styles.authorBlock}>
@@ -148,11 +207,7 @@ function FeedCard({ item }: { item: GistwheelFeedItem }) {
         </Text>
       ) : null}
 
-      <Pressable
-        onPress={open}
-        style={({ pressed }) => [styles.linkCard, { opacity: pressed ? 0.85 : 1 }]}
-        android_ripple={{ color: theme.surfaceAlt }}
-      >
+      <View style={styles.linkCard}>
         {imageUrl ? (
           <Image source={imageUrl} style={styles.linkImage} contentFit="cover" transition={180} />
         ) : null}
@@ -170,7 +225,7 @@ function FeedCard({ item }: { item: GistwheelFeedItem }) {
             <Ionicons name="arrow-forward" size={15} color={theme.community} />
           </View>
         </View>
-      </Pressable>
+      </View>
 
       <View style={styles.stats}>
         <View style={styles.stat}>
@@ -189,7 +244,7 @@ function FeedCard({ item }: { item: GistwheelFeedItem }) {
           <Text style={styles.spaceTypeText}>{item.space_type || 'Open'}</Text>
         </View>
       </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -246,6 +301,15 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
       alignItems: 'center',
       justifyContent: 'center',
     },
+    sectionHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: spacing.sm,
+    },
+    sectionEyebrow: { color: theme.primary, fontSize: 10, fontWeight: '900', letterSpacing: 1.1 },
+    sectionTitle: { color: theme.text, fontSize: 17, fontWeight: '800', marginTop: 2 },
+    articleRow: { paddingRight: spacing.md, paddingBottom: spacing.xs },
     card: {
       backgroundColor: theme.surface,
       borderWidth: 1,

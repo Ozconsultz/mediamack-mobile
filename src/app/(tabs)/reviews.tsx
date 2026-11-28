@@ -61,6 +61,7 @@ export default function ReviewsScreen() {
             review={item}
             authorName={authorMap.get(item.user_id)?.name}
             authorAvatar={authorMap.get(item.user_id)?.avatar}
+            onPress={() => router.push({ pathname: '/review/[id]', params: { id: String(item.id) } })}
           />
         )}
         contentContainerStyle={styles.content}

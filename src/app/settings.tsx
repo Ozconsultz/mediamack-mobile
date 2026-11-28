@@ -83,6 +83,15 @@ export default function SettingsScreen() {
         </Card>
 
         <Card>
+          <Text style={styles.sectionTitle}>Ad spaces</Text>
+          <Text style={styles.sectionBody}>
+            {capabilities.config?.ads?.enabled
+              ? 'Ad configuration is being supplied by the website. Native slots appear in Home and Reviews.'
+              : 'Ad spaces are reserved but not configured. Set ad unit IDs in WordPress → Settings → Mediamack Mobile → Quick setup, then rebuild with the AdMob app ID in app.json.'}
+          </Text>
+        </Card>
+
+        <Card>
           <Button title="Check for updates" variant="secondary" loading={checking} onPress={checkUpdates} />
           <View style={styles.gap} />
           <Button
@@ -140,6 +149,8 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
     rowLabel: { color: theme.text, fontWeight: '700', fontSize: 15 },
     rowDescription: { color: theme.textMuted, fontSize: 12, marginTop: 3 },
     gap: { height: spacing.sm },
+    sectionTitle: { color: theme.text, fontSize: 15, fontWeight: '800', marginBottom: spacing.xs },
+    sectionBody: { color: theme.textMuted, fontSize: 12, lineHeight: 18 },
     version: { color: theme.textMuted, fontSize: 12, textAlign: 'center', marginTop: spacing.xl },
   });
 }

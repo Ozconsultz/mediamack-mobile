@@ -68,9 +68,20 @@ export default function ProfileScreen() {
           )}
         </Card>
 
+        <Text style={styles.section}>Your account</Text>
+        <Card>
+          <Row
+            icon="chatbubble-outline"
+            label="Messages"
+            onPress={() =>
+              user ? router.push('/messages') : router.push('/login?next=/messages')
+            }
+          />
+          <Row icon="notifications-outline" label="Notifications" onPress={() => router.push('/notifications')} />
+        </Card>
+
         <Text style={styles.section}>App</Text>
         <Card>
-          <Row icon="notifications-outline" label="Notifications" onPress={() => router.push('/notifications')} />
           <Row icon="options-outline" label="Settings" onPress={() => router.push('/settings')} />
           <Row icon="cloud-download-outline" label="Check for updates" onPress={checkUpdates} />
           <Row icon="globe-outline" label="Open website" onPress={() => router.push('/(tabs)/site')} />
