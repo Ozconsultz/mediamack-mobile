@@ -4,12 +4,16 @@ import { clearTokens } from './token';
 
 export const STORAGE_KEYS = {
   bookmarks: 'mediamack.bookmarks',
+  drafts: 'mediamack.drafts',
   notifications: 'mediamack.notifications',
+  preferences: 'mediamack.preferences',
   settings: 'mediamack.settings',
   pushToken: 'mediamack.pushToken',
   serverCapabilities: 'mediamack.serverCapabilities',
   updateState: 'mediamack.updateState',
 } as const;
+
+const DRAFT_PREFIX = 'mediamack.draft.';
 
 export interface StoredNotification {
   id: string;
@@ -90,6 +94,45 @@ export async function saveBookmarks(ids: number[]): Promise<void> {
   mmkv.set(STORAGE_KEYS.bookmarks, JSON.stringify(ids));
 }
 
+/** Small persisted UI preferences, such as the last review filter or schema chip. */
+export function getPreference<T>(key: string, fallback: T): T {
+  const all = readJsonSync<Record<string, unknown>>(STORAGE_KEYS.preferences, {});
+  return Object.prototype.hasOwnProperty.call(all, key) ? (all[key] as T) : fallback;
+}
+
+export function savePreference<T>(key: string, value: T): void {
+  const all = readJsonSync<Record<string, unknown>>(STORAGE_KEYS.preferences, {});
+  mmkv.set(STORAGE_KEYS.preferences, JSON.stringify({ ...all, [key]: value }));
+}
+
+/** Composer drafts are local-only text and are never sent as credentials. */
+export function getDraft(key: string): string {
+  return mmkv.getString(`${DRAFT_PREFIX}${key}`) ?? '';
+}
+
+export function getJsonDraft<T>(key: string, fallback: T): T {
+  try {
+    const raw = getDraft(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveDraft(key: string, value: string): void {
+  const storageKey = `${DRAFT_PREFIX}${key}`;
+  if (value) mmkv.set(storageKey, value);
+  else mmkv.delete(storageKey);
+}
+
+export function saveJsonDraft<T>(key: string, value: T): void {
+  saveDraft(key, JSON.stringify(value));
+}
+
+export function clearDraft(key: string): void {
+  mmkv.delete(`${DRAFT_PREFIX}${key}`);
+}
+
 export async function toggleBookmark(postId: number): Promise<number[]> {
   const current = await getBookmarks();
   const next = current.includes(postId)
@@ -126,8 +169,20 @@ export async function clearNotifications(): Promise<void> {
 /** Clears app-local state and secure auth tokens for crash recovery. */
 export async function resetLocalData(): Promise<void> {
   Object.values(STORAGE_KEYS).forEach((key) => mmkv.delete(key));
+  mmkv.getAllKeys().forEach((key) => {
+    if (key.startsWith(DRAFT_PREFIX)) mmkv.delete(key);
+  });
   mmkv.delete('mediamack.query-cache');
   await clearTokens();
+}
+
+function readJsonSync<T>(key: string, fallback: T): T {
+  try {
+    const raw = mmkv.getString(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 async function readJson<T>(key: string): Promise<T | null> {

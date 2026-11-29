@@ -488,16 +488,69 @@ function recordOf(value: unknown): Record<string, unknown> | null {
 }
 
 function normalizeBridgeMember(raw: unknown): BridgeMember | null {
+  if (typeof raw === 'string' || typeof raw === 'number') {
+    const label = stringValue(raw);
+    return label ? { displayName: label, name: label } : null;
+  }
+
   const record = recordOf(raw);
   if (!record) return null;
 
   const member: BridgeMember = { ...record };
-  const id = idValue(firstDefined(record, ['id', 'user_id', 'sender_id', 'member_id', 'author_id']));
-  const displayName = stringValue(
-    firstDefined(record, ['displayName', 'display_name', 'name', 'username']),
+  const id = idValue(
+    firstDefined(record, [
+      'id',
+      'user_id',
+      'sender_id',
+      'member_id',
+      'author_id',
+      'userId',
+      'senderId',
+      'user.id',
+      'member.id',
+      'data.id',
+    ]),
   );
+  const firstName = stringValue(firstDefined(record, ['firstName', 'first_name', 'given_name']));
+  const lastName = stringValue(firstDefined(record, ['lastName', 'last_name', 'family_name']));
+  const combinedName = [firstName, lastName].filter(Boolean).join(' ');
+  const displayName =
+    stringValue(
+      firstDefined(record, [
+        'displayName',
+        'display_name',
+        'display',
+        'name',
+        'username',
+        'user_name',
+        'user_login',
+        'user_nicename',
+        'nickname',
+        'fullName',
+        'full_name',
+        'author.displayName',
+        'author.display_name',
+        'author.name',
+        'user.displayName',
+        'user.display_name',
+        'user.name',
+        'member.displayName',
+        'member.name',
+      ]),
+    ) || combinedName;
   const avatarUrl = stringValue(
-    firstDefined(record, ['avatarUrl', 'avatar_url', 'avatar', 'image']),
+    firstDefined(record, [
+      'avatarUrl',
+      'avatar_url',
+      'avatar',
+      'image',
+      'photo',
+      'profileImage',
+      'profile_image',
+      'user.avatarUrl',
+      'member.avatarUrl',
+      'avatar.urls.full',
+    ]),
   );
   if (id !== undefined) member.id = id;
   if (displayName) {
@@ -557,8 +610,8 @@ function looksLikeHtml(value: string): boolean {
   return /<\/?[a-zA-Z][\w-]*(\s[^>]*)?>/.test(value);
 }
 
-function escapeHtml(value: string): string {
-  return value
+function escapeHtml(value: unknown): string {
+  return (stringValue(value) ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')

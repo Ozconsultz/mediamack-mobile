@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -10,8 +10,16 @@ import { useAuth } from '@/context/AuthContext';
 import {
   createCommunityTopic,
   getComposerSpaces,
+  type CommunitySpace,
 } from '@/lib/gistwheelCommunity';
+import { asArray } from '@/lib/guards';
+import { clearDraft, getJsonDraft, saveJsonDraft } from '@/lib/storage';
 import { spacing, useAppTheme } from '@/theme';
+
+type TopicDraft = { title: string; content: string; tags: string };
+const EMPTY_DRAFT: TopicDraft = { title: '', content: '', tags: '' };
+const TOPIC_STARTER =
+  'I’d like to start a discussion about…\n\nHere is some context:\n\nWhat do you think?';
 
 export default function NewCommunityTopicScreen() {
   const params = useLocalSearchParams<{ space?: string }>();
@@ -25,6 +33,19 @@ export default function NewCommunityTopicScreen() {
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [tags, setTags] = useState('');
+  const draftHydrated = useRef(false);
+
+  useEffect(() => {
+    const saved = getJsonDraft<TopicDraft>('community-topic', EMPTY_DRAFT);
+    setTitle(saved.title || '');
+    setContent(saved.content || '');
+    setTags(saved.tags || '');
+    draftHydrated.current = true;
+  }, []);
+
+  useEffect(() => {
+    if (draftHydrated.current) saveJsonDraft('community-topic', { title, content, tags });
+  }, [title, content, tags]);
 
   // Only spaces where the viewer has create-post permission are offered.
   // BuddyNext cannot safely add an arbitrary member through REST, so the
@@ -36,7 +57,7 @@ export default function NewCommunityTopicScreen() {
     staleTime: 5 * 60 * 1000,
   });
 
-  const items = spaces.data?.items ?? [];
+  const items = asArray<CommunitySpace>(spaces.data?.items);
   const selectedSpace = items.find((space) => space.slug === spaceSlug);
   const parsedTags = useMemo(
     () =>
@@ -61,6 +82,7 @@ export default function NewCommunityTopicScreen() {
         tags: parsedTags,
       }),
     onSuccess: async (topic) => {
+      clearDraft('community-topic');
       await queryClient.invalidateQueries({ queryKey: [QUERY_KEYS.gistwheelSpaceTopics] });
       await queryClient.invalidateQueries({ queryKey: [QUERY_KEYS.gistwheelComposerSpaces] });
       if (!topic?.id) {
@@ -157,7 +179,14 @@ export default function NewCommunityTopicScreen() {
           style={styles.shortInput}
         />
 
-        <Text style={styles.label}>Topic</Text>
+        <View style={styles.labelRow}>
+          <Text style={styles.label}>Topic</Text>
+          <Button
+            title="Idea"
+            variant="secondary"
+            onPress={() => setContent((current) => current || TOPIC_STARTER)}
+          />
+        </View>
         <TextInput
           value={content}
           onChangeText={setContent}
@@ -186,6 +215,7 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
     notice: { marginBottom: spacing.md },
     noticeText: { color: theme.textMuted, fontSize: 13, lineHeight: 19, marginBottom: spacing.sm },
     label: { color: theme.text, fontSize: 13, fontWeight: '800', marginTop: spacing.md, marginBottom: spacing.sm },
+    labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
     input: {
       backgroundColor: theme.surface,
       borderWidth: 1,

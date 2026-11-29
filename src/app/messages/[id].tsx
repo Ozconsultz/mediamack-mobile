@@ -30,10 +30,18 @@ import {
   type BridgeMessage,
   type BridgeMessagePage,
 } from '@/lib/bridge';
+import { asArray } from '@/lib/guards';
 import { stripHtml } from '@/lib/html';
+import { clearDraft, getDraft, saveDraft } from '@/lib/storage';
 import { radius, spacing, useAppTheme } from '@/theme';
 
 type BridgeState = 'checking' | 'ready' | 'error';
+
+const QUICK_REPLIES = [
+  { label: 'Thanks', text: 'Thanks for the update — I appreciate it.' },
+  { label: 'Ask', text: 'Could you share a bit more detail?' },
+  { label: 'Follow up', text: 'I’ll take a look and follow up shortly.' },
+] as const;
 
 interface MessagePages {
   pages: BridgeMessagePage[];
@@ -56,7 +64,9 @@ export default function MessageThreadScreen() {
   const id = Number(params.id ?? 0);
   const theme = useAppTheme();
   const queryClient = useQueryClient();
+  const draftKey = `message-thread:${id}`;
   const [draft, setDraft] = useState('');
+  const draftHydrated = useRef(false);
   const [bridgeState, setBridgeState] = useState<BridgeState>('checking');
   const styles = makeStyles(theme);
   const scrollRef = useRef<ScrollViewInstance>(null);
@@ -88,6 +98,16 @@ export default function MessageThreadScreen() {
     stickToBottom.current = true;
   }, [id]);
 
+  useEffect(() => {
+    draftHydrated.current = false;
+    setDraft(getDraft(draftKey));
+    draftHydrated.current = true;
+  }, [draftKey]);
+
+  useEffect(() => {
+    if (draftHydrated.current) saveDraft(draftKey, draft);
+  }, [draft, draftKey]);
+
   const threadKey = useMemo(() => ['bridge-thread', id] as const, [id]);
   const messages = useInfiniteQuery({
     queryKey: threadKey,
@@ -101,9 +121,9 @@ export default function MessageThreadScreen() {
 
   // Normalize defensively: upstream MVS fields and bridge normalizers vary.
   const normalized = useMemo(() => {
-    const pages = messages.data?.pages;
-    const newestFirst = (Array.isArray(pages) ? pages : [])
-      .flatMap((page) => (Array.isArray(page?.messages) ? page.messages : []))
+    const pages = asArray<BridgeMessagePage>(messages.data?.pages);
+    const newestFirst = pages
+      .flatMap((page) => asArray<unknown>(page?.messages))
       .map((raw, index) => normalizeBridgeMessage(raw, currentUserId, `thread-${id}-${index}`))
       .filter((message): message is BridgeMessage => Boolean(message));
     // MVS returns newest-first pages. Chat views read oldest-to-newest.
@@ -133,9 +153,9 @@ export default function MessageThreadScreen() {
         if (!current) {
           return { pages: [{ messages: [optimistic], hasMore: false }], pageParams: [] };
         }
-        const pages = Array.isArray(current.pages) ? current.pages : [];
+        const pages = asArray<BridgeMessagePage>(current.pages);
         const [first, ...rest] = pages;
-        const firstMessages = first && Array.isArray(first.messages) ? first.messages : [];
+        const firstMessages = asArray<BridgeMessage>(first?.messages);
         return {
           ...current,
           pages: [
@@ -152,6 +172,7 @@ export default function MessageThreadScreen() {
       return { previous, pendingId };
     },
     onSuccess: async (_result, _content, context) => {
+      clearDraft(draftKey);
       setDraft('');
       if (context?.pendingId) {
         queryClient.setQueryData<MessagePages>(threadKey, (current) =>
@@ -282,6 +303,23 @@ export default function MessageThreadScreen() {
             </ScrollView>
 
             <View style={styles.composer}>
+              <View style={styles.quickReplies}>
+                {QUICK_REPLIES.map((reply) => (
+                  <Pressable
+                    key={reply.label}
+                    onPress={() =>
+                      setDraft((current) =>
+                        current.trim() ? `${current.trim()} ${reply.text}` : reply.text,
+                      )
+                    }
+                    style={styles.quickReply}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Insert ${reply.label} reply`}
+                  >
+                    <Text style={styles.quickReplyText}>{reply.label}</Text>
+                  </Pressable>
+                ))}
+              </View>
               <TextInput
                 value={draft}
                 onChangeText={setDraft}
@@ -320,7 +358,7 @@ function buildThreadRows(
   const rows: ThreadRow[] = [];
   let lastDay = '';
   let previous: { mine: boolean; sender: string; at: number } | null = null;
-  const safeMessages = Array.isArray(messages) ? messages : [];
+  const safeMessages = asArray<BridgeMessage>(messages);
 
   safeMessages.forEach((raw, index) => {
     const message = normalizeBridgeMessage(raw, currentUserId, `row-${index}`);
@@ -351,7 +389,13 @@ function buildThreadRows(
       id: `message-${String(message.id)}-${index}`,
       message,
       mine,
-      name: mine ? 'You' : readText(author.displayName) || readText(author.name) || 'Member',
+      name: mine
+        ? 'You'
+        : readText(author.displayName) ||
+          readText(author.name) ||
+          readText((message as { author_name?: unknown }).author_name) ||
+          readText((message as { sender_name?: unknown }).sender_name) ||
+          'Member',
       grouped,
     });
     previous = { mine, sender: senderId, at };
@@ -408,12 +452,12 @@ function removePendingMessage(
   pendingId: string,
 ): MessagePages | undefined {
   if (!data) return data;
-  const pages = Array.isArray(data.pages) ? data.pages : [];
+  const pages = asArray<BridgeMessagePage>(data.pages);
   return {
     ...data,
     pages: pages.map((page) => ({
       ...page,
-      messages: (Array.isArray(page.messages) ? page.messages : []).filter(
+      messages: asArray<BridgeMessage>(page.messages).filter(
         (message) => String(message?.id) !== pendingId,
       ),
     })),
@@ -529,6 +573,15 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
     sendError: { marginBottom: spacing.sm, gap: 4 },
     error: { color: theme.danger, fontSize: 12 },
     reconnectText: { color: theme.primary, fontSize: 12, fontWeight: '700' },
+    quickReplies: { flexDirection: 'row', gap: spacing.xs, marginBottom: spacing.xs },
+    quickReply: {
+      borderRadius: radius.pill,
+      borderColor: theme.border,
+      borderWidth: 1,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+    },
+    quickReplyText: { color: theme.textMuted, fontSize: 11, fontWeight: '700' },
     composer: {
       flexDirection: 'row',
       alignItems: 'flex-end',

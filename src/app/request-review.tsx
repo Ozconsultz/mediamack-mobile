@@ -8,8 +8,17 @@ import { Button, Card, Chip, ErrorState } from '@/components/ui';
 import { QUERY_KEYS } from '@/config';
 import { useAuth } from '@/context/AuthContext';
 import { useServer } from '@/context/ServerContext';
-import { createReviewRequest, getReviewRequestFields } from '@/lib/gistwheel';
+import {
+  createReviewRequest,
+  getReviewRequestFields,
+  type ReviewRequestField,
+  type ReviewRequestFieldOption,
+} from '@/lib/gistwheel';
+import { asArray } from '@/lib/guards';
+import { getPreference, savePreference } from '@/lib/storage';
 import { spacing, useAppTheme } from '@/theme';
+
+type SchemaOption = { id?: number | string; name?: string; [key: string]: unknown };
 
 export default function RequestReviewScreen() {
   const theme = useAppTheme();
@@ -19,12 +28,15 @@ export default function RequestReviewScreen() {
   const { capabilities } = useServer();
   const styles = makeStyles(theme);
 
-  const schemaOptions = useMemo(
-    () => capabilities.config?.schemaCategories ?? capabilities.config?.schemaCards ?? [],
+  const schemaOptions = useMemo<SchemaOption[]>(
+    () =>
+      asArray<SchemaOption>(
+        capabilities.config?.schemaCategories ?? capabilities.config?.schemaCards,
+      ),
     [capabilities.config?.schemaCategories, capabilities.config?.schemaCards],
   );
 
-  const [schema, setSchema] = useState('');
+  const [schema, setSchema] = useState(() => getPreference('reviewRequest.schema', ''));
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
   const [referenceUrl, setReferenceUrl] = useState('');
@@ -35,13 +47,33 @@ export default function RequestReviewScreen() {
     setFieldValues({});
   }, [selectedSchema]);
 
+  const chooseSchema = (value: string) => {
+    setSchema(value);
+    savePreference('reviewRequest.schema', value);
+  };
+
   const fieldsQuery = useQuery({
     queryKey: [QUERY_KEYS.reviewRequestFields, selectedSchema],
     queryFn: ({ signal }) => getReviewRequestFields(selectedSchema, signal),
     enabled: Boolean(selectedSchema),
     staleTime: 10 * 60 * 1000,
   });
-  const requestFields = fieldsQuery.data?.fields ?? [];
+  const requestFields = useMemo(
+    () => asArray<ReviewRequestField>(fieldsQuery.data?.fields),
+    [fieldsQuery.data],
+  );
+
+  const applyStarter = () => {
+    const label =
+      schemaOptions.find((option) => String(option.id) === selectedSchema)?.name || 'this item';
+    setTitle((current) => current || `${label} review request`);
+    if (requestFields.length === 0) {
+      setNote(
+        (current) =>
+          current || `I’d like the team to consider reviewing ${label}. My main reason is…`,
+      );
+    }
+  };
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -115,7 +147,7 @@ export default function RequestReviewScreen() {
                   key={String(option.id)}
                   label={option.name || String(option.id)}
                   active={(schema || schemaOptions[0]?.id) === String(option.id)}
-                  onPress={() => setSchema(String(option.id))}
+                  onPress={() => chooseSchema(String(option.id))}
                 />
               ))}
             </ScrollView>
@@ -129,47 +161,55 @@ export default function RequestReviewScreen() {
               style={styles.shortInput}
               maxLength={180}
             />
+            <Button
+              title="Add starter text"
+              variant="secondary"
+              onPress={applyStarter}
+            />
 
             {fieldsQuery.isPending ? (
               <Text style={styles.noticeText}>Loading item details for this type…</Text>
             ) : requestFields.length > 0 ? (
-              requestFields.map((field) => (
-                <View key={`${selectedSchema}-${field.name}`} style={styles.fieldBlock}>
-                  <Text style={styles.label}>
-                    {field.label}
-                    {field.required ? ' *' : ''}
-                  </Text>
-                  {field.options.length > 0 ? (
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
-                      {field.options.map((option) => (
-                        <Chip
-                          key={`${field.name}-${option.value}`}
-                          label={option.label || 'Not specified'}
-                          active={(fieldValues[field.name] ?? '') === option.value}
-                          onPress={() =>
-                            setFieldValues((current) => ({ ...current, [field.name]: option.value }))
-                          }
-                        />
-                      ))}
-                    </ScrollView>
-                  ) : (
-                    <TextInput
-                      value={fieldValues[field.name] ?? ''}
-                      onChangeText={(value) =>
-                        setFieldValues((current) => ({ ...current, [field.name]: value }))
-                      }
-                      placeholder={field.label}
-                      placeholderTextColor={theme.textMuted}
-                      style={field.multiline ? styles.input : styles.shortInput}
-                      multiline={field.multiline}
-                      textAlignVertical={field.multiline ? 'top' : 'auto'}
-                      autoCapitalize={field.type === 'image' || field.type === 'url' ? 'none' : 'sentences'}
-                      keyboardType={field.type === 'image' || field.type === 'url' ? 'url' : 'default'}
-                      maxLength={500}
-                    />
-                  )}
-                </View>
-              ))
+              requestFields.map((field) => {
+                const options = asArray<ReviewRequestFieldOption>(field.options);
+                return (
+                  <View key={`${selectedSchema}-${field.name}`} style={styles.fieldBlock}>
+                    <Text style={styles.label}>
+                      {field.label}
+                      {field.required ? ' *' : ''}
+                    </Text>
+                    {options.length > 0 ? (
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+                        {options.map((option) => (
+                          <Chip
+                            key={`${field.name}-${option.value}`}
+                            label={option.label || 'Not specified'}
+                            active={(fieldValues[field.name] ?? '') === option.value}
+                            onPress={() =>
+                              setFieldValues((current) => ({ ...current, [field.name]: option.value }))
+                            }
+                          />
+                        ))}
+                      </ScrollView>
+                    ) : (
+                      <TextInput
+                        value={fieldValues[field.name] ?? ''}
+                        onChangeText={(value) =>
+                          setFieldValues((current) => ({ ...current, [field.name]: value }))
+                        }
+                        placeholder={field.label}
+                        placeholderTextColor={theme.textMuted}
+                        style={field.multiline ? styles.input : styles.shortInput}
+                        multiline={field.multiline}
+                        textAlignVertical={field.multiline ? 'top' : 'auto'}
+                        autoCapitalize={field.type === 'image' || field.type === 'url' ? 'none' : 'sentences'}
+                        keyboardType={field.type === 'image' || field.type === 'url' ? 'url' : 'default'}
+                        maxLength={500}
+                      />
+                    )}
+                  </View>
+                );
+              })
             ) : (
               <>
                 <Text style={styles.label}>Why do you want this reviewed? (optional)</Text>

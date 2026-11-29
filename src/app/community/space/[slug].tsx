@@ -12,6 +12,7 @@ import {
   topicReplyCount,
   type CommunityTopic,
 } from '@/lib/gistwheelCommunity';
+import { asArray } from '@/lib/guards';
 import { spacing, useAppTheme } from '@/theme';
 
 export default function CommunitySpaceScreen() {
@@ -28,7 +29,7 @@ export default function CommunitySpaceScreen() {
     staleTime: 5 * 60 * 1000,
   });
 
-  const items = topics.data?.items ?? [];
+  const items = asArray<CommunityTopic>(topics.data?.items);
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>

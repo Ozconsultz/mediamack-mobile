@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FlashList } from '@shopify/flash-list';
@@ -8,15 +8,19 @@ import { AdSlot } from '@/components/AdSlot';
 import { AppHeader } from '@/components/AppHeader';
 import { EditorialReviewCard } from '@/components/EditorialReviewCard';
 import { ReviewCard } from '@/components/ReviewCard';
-import { Button, EmptyState, ErrorState, LoadingState } from '@/components/ui';
+import { Button, Chip, EmptyState, ErrorState, LoadingState } from '@/components/ui';
 import { QUERY_KEYS } from '@/config';
 import { useAuth } from '@/context/AuthContext';
 import { useServer } from '@/context/ServerContext';
 import { openExternalUrl } from '@/lib/browser';
 import { getAppReviewFeed, getFallbackReviewFeed } from '@/lib/gistwheel';
-import { getUsers } from '@/lib/wp';
+import { asArray } from '@/lib/guards';
+import { getPreference, savePreference } from '@/lib/storage';
 import type { CommunityReviewItem, EditorialReviewItem } from '@/lib/types';
+import { getUsers } from '@/lib/wp';
 import { spacing, useAppTheme } from '@/theme';
+
+type ReviewFilter = 'all' | 'editorial' | 'community';
 
 type ReviewRow =
   | { kind: 'section'; id: string; title: string }
@@ -29,6 +33,14 @@ export default function ReviewsScreen() {
   const { user } = useAuth();
   const { capabilities } = useServer();
   const styles = makeStyles(theme);
+  const [filter, setFilter] = useState<ReviewFilter>(() =>
+    getPreference<ReviewFilter>('reviews.filter', 'all'),
+  );
+
+  const chooseFilter = (value: ReviewFilter) => {
+    setFilter(value);
+    savePreference('reviews.filter', value);
+  };
 
   const categoryId = useMemo(() => {
     const categories = capabilities.config?.categories ?? [];
@@ -53,26 +65,34 @@ export default function ReviewsScreen() {
     getNextPageParam: (last) => (last.page < last.totalPages ? last.page + 1 : undefined),
   });
 
-  const feedItems = reviews.data?.pages.flatMap((page) => page.items) ?? [];
+  const feedItems = useMemo(
+    () =>
+      asArray<{ items?: unknown[] }>(reviews.data?.pages).flatMap((page) =>
+        asArray<unknown>(page?.items),
+      ),
+    [reviews.data],
+  );
   const editorial = feedItems.filter(
-    (item): item is EditorialReviewItem => item.kind === 'editorial',
+    (item): item is EditorialReviewItem =>
+      Boolean(item) && (item as { kind?: string }).kind === 'editorial',
   );
   const community = feedItems.filter(
-    (item): item is CommunityReviewItem => item.kind === 'community',
+    (item): item is CommunityReviewItem =>
+      Boolean(item) && (item as { kind?: string }).kind === 'community',
   );
 
   const rows = useMemo<ReviewRow[]>(() => {
     const result: ReviewRow[] = [];
-    if (editorial.length > 0) {
+    if (filter !== 'community' && editorial.length > 0) {
       result.push({ kind: 'section', id: 'section-editorial', title: 'Editorial reviews' });
       editorial.forEach((item) => result.push({ kind: 'editorial', id: item.id, item }));
     }
-    if (community.length > 0) {
+    if (filter !== 'editorial' && community.length > 0) {
       result.push({ kind: 'section', id: 'section-community', title: 'Community reviews' });
       community.forEach((item) => result.push({ kind: 'community', id: `review-${item.id}`, item }));
     }
     return result;
-  }, [editorial, community]);
+  }, [editorial, community, filter]);
 
   const userIds = useMemo(
     () => Array.from(new Set(community.map((item) => item.user_id).filter(Boolean))),
@@ -138,6 +158,16 @@ export default function ReviewsScreen() {
               subtitle="Editorial verdicts and real community experiences."
             />
             <AdSlot height={64} />
+            <View style={styles.filterRow}>
+              {(['all', 'editorial', 'community'] as const).map((value) => (
+                <Chip
+                  key={value}
+                  label={value === 'all' ? 'All' : value === 'editorial' ? 'Editorial' : 'Community'}
+                  active={filter === value}
+                  onPress={() => chooseFilter(value)}
+                />
+              ))}
+            </View>
             <Button
               title="Write a review"
               onPress={() =>
@@ -203,6 +233,7 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
       marginTop: spacing.sm,
       marginBottom: spacing.sm,
     },
+    filterRow: { flexDirection: 'row', gap: spacing.xs, marginBottom: spacing.sm },
     headerGap: { height: spacing.xs },
   });
 }

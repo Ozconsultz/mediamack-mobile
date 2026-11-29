@@ -1,7 +1,8 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Pressable,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -32,9 +33,17 @@ import {
   type CommunityReply,
   type CommunityTopic,
 } from '@/lib/gistwheelCommunity';
-import { spacing, useAppTheme } from '@/theme';
+import { asArray } from '@/lib/guards';
+import { clearDraft, getDraft, saveDraft } from '@/lib/storage';
+import { radius, spacing, useAppTheme } from '@/theme';
 
 type ReplyTarget = { id: number; name: string };
+
+const QUICK_REPLIES = [
+  { label: 'Agree', text: 'I agree — this has been useful in my experience.' },
+  { label: 'Question', text: 'Could you share a little more detail about…' },
+  { label: 'Experience', text: 'In my experience, the key thing to watch for is…' },
+] as const;
 
 export default function CommunityTopicScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -43,9 +52,21 @@ export default function CommunityTopicScreen() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const styles = makeStyles(theme);
+  const draftKey = `topic-reply:${topicId}`;
   const [draft, setDraft] = useState('');
+  const draftHydrated = useRef(false);
   const [replyTarget, setReplyTarget] = useState<ReplyTarget | null>(null);
   const composerRef = useRef<TextInputInstance>(null);
+
+  useEffect(() => {
+    draftHydrated.current = false;
+    setDraft(getDraft(draftKey));
+    draftHydrated.current = true;
+  }, [draftKey]);
+
+  useEffect(() => {
+    if (draftHydrated.current) saveDraft(draftKey, draft);
+  }, [draft, draftKey]);
 
   const topicQuery = useQuery({
     queryKey: [QUERY_KEYS.gistwheelTopic, topicId],
@@ -72,6 +93,7 @@ export default function CommunityTopicScreen() {
     mutationFn: ({ content, parentId }: { content: string; parentId?: number }) =>
       replyToCommunityTopic(topicId, { content, parentId }),
     onSuccess: async () => {
+      clearDraft(draftKey);
       setDraft('');
       setReplyTarget(null);
       await invalidate();
@@ -113,7 +135,7 @@ export default function CommunityTopicScreen() {
   });
 
   const topic = topicQuery.data;
-  const replies = repliesQuery.data?.items ?? [];
+  const replies = asArray<CommunityReply>(repliesQuery.data?.items);
   const websiteUrl = useMemo(() => safeWebUrl(topic?.link ?? ''), [topic?.link]);
 
   const submitReply = () => {
@@ -143,7 +165,25 @@ export default function CommunityTopicScreen() {
         contentContainerStyle={styles.content}
         ListHeaderComponent={
           <View>
-            <AppHeader title="Discussion" subtitle="Native topic view" showBack />
+            <AppHeader
+              title="Discussion"
+              subtitle="Native topic view"
+              showBack
+              actions={
+                websiteUrl ? (
+                  <Pressable
+                    onPress={() =>
+                      void Share.share({ message: `Join this discussion: ${websiteUrl}`, url: websiteUrl })
+                    }
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel="Share discussion"
+                  >
+                    <Ionicons name="share-outline" size={21} color={theme.text} />
+                  </Pressable>
+                ) : undefined
+              }
+            />
             {topicQuery.isPending ? <LoadingState label="Loading topic…" /> : null}
             {topicQuery.isError ? (
               <ErrorState
@@ -197,6 +237,23 @@ export default function CommunityTopicScreen() {
                 onPress={() => setReplyTarget(null)}
               />
             ) : null}
+            <View style={styles.quickReplies}>
+              {QUICK_REPLIES.map((reply) => (
+                <Pressable
+                  key={reply.label}
+                  onPress={() =>
+                    setDraft((current) =>
+                      current.trim() ? `${current.trim()} ${reply.text}` : reply.text,
+                    )
+                  }
+                  style={styles.quickReply}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Insert ${reply.label} reply`}
+                >
+                  <Text style={styles.quickReplyText}>{reply.label}</Text>
+                </Pressable>
+              ))}
+            </View>
             <TextInput
               ref={composerRef}
               value={draft}
@@ -370,6 +427,15 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
     sectionMeta: { color: theme.textMuted, fontSize: 11 },
     composer: { marginBottom: spacing.lg, gap: spacing.sm },
     composerLabel: { color: theme.text, fontSize: 14, fontWeight: '800' },
+    quickReplies: { flexDirection: 'row', gap: spacing.xs },
+    quickReply: {
+      borderRadius: radius.pill,
+      borderColor: theme.border,
+      borderWidth: 1,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+    },
+    quickReplyText: { color: theme.textMuted, fontSize: 11, fontWeight: '700' },
     input: {
       backgroundColor: theme.surface,
       borderWidth: 1,

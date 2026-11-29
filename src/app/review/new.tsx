@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -10,10 +10,26 @@ import { QUERY_KEYS, SITE_URL } from '@/config';
 import { useAuth } from '@/context/AuthContext';
 import { useServer } from '@/context/ServerContext';
 import { createReview, getReviewForm } from '@/lib/gistwheel';
+import { asArray } from '@/lib/guards';
 import { ApiError } from '@/lib/http';
+import { clearDraft, getJsonDraft, saveJsonDraft } from '@/lib/storage';
 import { pickPhotos, takePhoto, uploadPhoto, type PickedPhoto } from '@/lib/upload';
 import type { ReviewFormCriterion } from '@/lib/types';
 import { spacing, useAppTheme } from '@/theme';
+
+type ReviewDraft = {
+  rating: number;
+  title: string;
+  body: string;
+  pros: string;
+  cons: string;
+  location: string;
+  proofUrl: string;
+  criteriaScores: Record<string, number>;
+};
+
+const REVIEW_STARTER =
+  'Here is my experience with this item:\n\nWhat worked well:\n\nWhat could be better:\n\nOverall, I would…';
 
 export default function NewReviewScreen() {
   const params = useLocalSearchParams<{ postId?: string; postTitle?: string; entityType?: string }>();
@@ -41,6 +57,44 @@ export default function NewReviewScreen() {
   const [thumbnails, setThumbnails] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
+  const draftKey = `review:${entityType}:${postId}`;
+  const draftHydrated = useRef(false);
+
+  useEffect(() => {
+    const saved = getJsonDraft<ReviewDraft>(draftKey, {
+      rating: 0,
+      title: '',
+      body: '',
+      pros: '',
+      cons: '',
+      location: '',
+      proofUrl: '',
+      criteriaScores: {},
+    });
+    setRating(Number(saved.rating) || 0);
+    setTitle(saved.title || '');
+    setBody(saved.body || '');
+    setPros(saved.pros || '');
+    setCons(saved.cons || '');
+    setLocation(saved.location || '');
+    setProofUrl(saved.proofUrl || '');
+    setCriteriaScores(saved.criteriaScores || {});
+    draftHydrated.current = true;
+  }, [draftKey]);
+
+  useEffect(() => {
+    if (!draftHydrated.current) return;
+    saveJsonDraft(draftKey, {
+      rating,
+      title,
+      body,
+      pros,
+      cons,
+      location,
+      proofUrl,
+      criteriaScores,
+    });
+  }, [draftKey, rating, title, body, pros, cons, location, proofUrl, criteriaScores]);
 
   const formQuery = useQuery({
     queryKey: [QUERY_KEYS.reviewForm ?? 'review-form', postId, entityType],
@@ -50,7 +104,10 @@ export default function NewReviewScreen() {
   });
 
   const criteria = useMemo<ReviewFormCriterion[]>(
-    () => (formQuery.data?.criteria ?? []).filter((item) => Boolean(item.key && item.label)),
+    () =>
+      asArray<ReviewFormCriterion>(formQuery.data?.criteria).filter((item) =>
+        Boolean(item?.key && item?.label),
+      ),
     [formQuery.data?.criteria],
   );
   const fields = formQuery.data?.fields;
@@ -149,6 +206,7 @@ export default function NewReviewScreen() {
         latitude: Number.isFinite(lat) ? lat : undefined,
         longitude: Number.isFinite(lng) ? lng : undefined,
       });
+      clearDraft(draftKey);
       Alert.alert('Review submitted', 'Your review will appear once it has been approved.', [
         { text: 'OK', onPress: () => router.back() },
       ]);
@@ -215,7 +273,10 @@ export default function NewReviewScreen() {
 
         {showBody ? (
           <>
-            <Text style={styles.label}>Your review</Text>
+            <View style={styles.labelRow}>
+              <Text style={styles.label}>Your review</Text>
+              <Button title="Idea" variant="secondary" onPress={() => setBody((current) => current || REVIEW_STARTER)} />
+            </View>
             <TextInput value={body} onChangeText={setBody} style={[styles.input, styles.textArea]} multiline placeholder="What did you like? What could be better?" placeholderTextColor={theme.textMuted} />
           </>
         ) : null}
@@ -309,6 +370,7 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
     title: { color: theme.text, fontSize: 20, fontWeight: '800', marginBottom: spacing.md },
     item: { color: theme.primary, fontWeight: '700', marginBottom: spacing.lg },
     label: { color: theme.text, fontWeight: '700', fontSize: 13, marginBottom: spacing.sm, marginTop: spacing.md },
+    labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
     input: { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border, borderRadius: 12, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, minHeight: 48, color: theme.text },
     textArea: { minHeight: 110, textAlignVertical: 'top' },
     ratingRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.md },

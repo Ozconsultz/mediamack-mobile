@@ -10,7 +10,9 @@ import { AppHeader } from '@/components/AppHeader';
 import { PostCard } from '@/components/PostCard';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui';
 import { QUERY_KEYS } from '@/config';
+import { asArray } from '@/lib/guards';
 import { stripHtml } from '@/lib/html';
+import type { WPPost } from '@/lib/types';
 import { getPosts } from '@/lib/wp';
 import { spacing, useAppTheme } from '@/theme';
 
@@ -28,7 +30,7 @@ export default function SearchScreen() {
     queryFn: () => getPosts({ search: term, perPage: 20 }),
     enabled: term.trim().length >= 2,
   });
-  const items = results.data?.posts ?? [];
+  const items = asArray<WPPost>(results.data?.posts);
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>

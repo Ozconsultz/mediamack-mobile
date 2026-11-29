@@ -18,9 +18,11 @@ import {
   getCommunityLeaders,
   getFallbackReviewFeed,
 } from '@/lib/gistwheel';
+import { asArray } from '@/lib/guards';
 import type {
   AppReviewFeedItem,
   CommunityLeader,
+  HomeSchemaCategory,
   EditorialReviewItem,
   RequesterLeader,
   ReviewerLeader,
@@ -39,7 +41,10 @@ export default function HomeScreen() {
   const [schema, setSchema] = useState<string | undefined>();
 
   const schemaCategories = useMemo(
-    () => capabilities.config?.schemaCategories ?? capabilities.config?.schemaCards ?? [],
+    () =>
+      asArray<HomeSchemaCategory>(
+        capabilities.config?.schemaCategories ?? capabilities.config?.schemaCards,
+      ),
     [capabilities.config?.schemaCategories, capabilities.config?.schemaCards],
   );
 
@@ -78,7 +83,13 @@ export default function HomeScreen() {
     }, [reviews.refetch]),
   );
 
-  const feedItems = reviews.data?.pages.flatMap((page) => page.items) ?? [];
+  const feedItems = useMemo(
+    () =>
+      asArray<{ items?: unknown[] }>(reviews.data?.pages).flatMap((page) =>
+        asArray<unknown>(page?.items),
+      ),
+    [reviews.data],
+  );
   const rows = useMemo<HomeFeedRow[]>(
     () =>
       feedItems
@@ -103,6 +114,9 @@ export default function HomeScreen() {
     const url = safeWebUrl(leader.url);
     if (url) void openExternalUrl(url);
   };
+
+  const reviewerLeaders = asArray<ReviewerLeader>(leaders.data?.reviewers);
+  const requesterLeaders = asArray<RequesterLeader>(leaders.data?.requesters);
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -168,11 +182,11 @@ export default function HomeScreen() {
 
             <AdSlot />
 
-            {leaders.data && (leaders.data.reviewers.length > 0 || leaders.data.requesters.length > 0) ? (
+            {reviewerLeaders.length > 0 || requesterLeaders.length > 0 ? (
               <View style={styles.leadersWrap}>
-                {leaders.data.reviewers.length > 0 ? (
+                {reviewerLeaders.length > 0 ? (
                   <LeaderSection title="Top reviewers" subtitle="Most helpful reviews" styles={styles}>
-                    {leaders.data.reviewers.map((leader) => (
+                    {reviewerLeaders.map((leader) => (
                       <ReviewerCard
                         key={`reviewer-${leader.userId}`}
                         leader={leader}
@@ -182,9 +196,9 @@ export default function HomeScreen() {
                     ))}
                   </LeaderSection>
                 ) : null}
-                {leaders.data.requesters.length > 0 ? (
+                {requesterLeaders.length > 0 ? (
                   <LeaderSection title="Top requesters" subtitle="Requests fulfilled" styles={styles}>
-                    {leaders.data.requesters.map((leader) => (
+                    {requesterLeaders.map((leader) => (
                       <RequesterCard
                         key={`requester-${leader.userId}`}
                         leader={leader}

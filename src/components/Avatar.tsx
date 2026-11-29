@@ -10,7 +10,7 @@ export function Avatar({
   style,
 }: {
   uri?: string | null;
-  name?: string;
+  name?: string | null;
   size?: number;
   style?: object;
 }) {
@@ -41,7 +41,8 @@ export function Avatar({
   );
 }
 
-function getInitials(name: string): string {
+function getInitials(value: unknown): string {
+  const name = typeof value === 'string' ? value : value == null ? '' : String(value);
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return '?';
   const first = parts[0]?.[0] ?? '';

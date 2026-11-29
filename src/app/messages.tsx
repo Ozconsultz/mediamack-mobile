@@ -15,7 +15,9 @@ import {
   getBridgeThreads,
   normalizeBridgeThread,
   type BridgeThread,
+  type BridgeThreadPage,
 } from '@/lib/bridge';
+import { asArray } from '@/lib/guards';
 import { spacing, useAppTheme } from '@/theme';
 
 type BridgeState = 'checking' | 'ready' | 'error';
@@ -65,16 +67,18 @@ export default function MessagesScreen() {
     queryFn: ({ pageParam, signal }) =>
       getBridgeThreads({ page: Number(pageParam ?? 1), perPage: 30, signal }),
     initialPageParam: 1,
-    getNextPageParam: (last, pages) =>
-      last.hasMore ? (last.page ?? pages.length) + 1 : undefined,
+    getNextPageParam: (last, pages) => {
+      const safePages = asArray<BridgeThreadPage>(pages);
+      return last?.hasMore ? (last.page ?? safePages.length) + 1 : undefined;
+    },
     enabled: bridgeState === 'ready' && Boolean(user),
     staleTime: 30 * 1000,
   });
 
   const allThreads = useMemo(() => {
-    const pages = threads.data?.pages;
-    return (Array.isArray(pages) ? pages : []).flatMap((page) =>
-      (Array.isArray(page?.threads) ? page.threads : [])
+    const pages = asArray<BridgeThreadPage>(threads.data?.pages);
+    return pages.flatMap((page) =>
+      asArray<unknown>(page?.threads)
         .map((thread) => normalizeBridgeThread(thread))
         .filter((thread): thread is BridgeThread => Boolean(thread)),
     );

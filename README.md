@@ -2,9 +2,18 @@
 
 ![Mediamack banner](assets/banner.png)
 
-A WebView-free native Expo/React Native client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). Version **1.4.6** follows up v1.4.5 with targeted fixes for private-message rendering, schema-specific review request fields and native topic post/reply failures. Google/LinkedIn sign-in continues to reuse the website's already-registered OAuth callback, and bridge SSO tokens remain signed and stored separately.
+A WebView-free native Expo/React Native client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). Version **1.4.7** follows up v1.4.6 with broader `length`-crash hardening, display-name fallbacks, composer drafts, saved filters/chips and native share actions. Google/LinkedIn sign-in continues to reuse the website's already-registered OAuth callback, and bridge SSO tokens remain signed and stored separately.
 
 The app is built for **direct APK distribution** from the website and third-party stores. Releases are published on GitHub and the app checks the GitHub Releases API for updates at launch.
+
+## v1.4.7 changelog
+
+- Hardened every user-facing list and card against malformed/persisted arrays so a missing `length` property cannot crash Messages, Reviews, Home, search or community screens; bad rows are skipped instead.
+- Message and community reply normalizers now accept more display-name fields (including `display_name`, `username`, `user_nicename`, first/last name and string authors) with safe fallbacks.
+- Added local draft autosave for messages, replies, topic creation and review writing; drafts are MMKV-local, cleared after a successful submit, and never stored with credentials.
+- Added saved review filters and a remembered review-request schema chip, plus quick writing prompts that work fully offline with no API key.
+- Added native Share to discussion topics; existing article and review share actions remain unchanged.
+- No server changes: companion `1.5.2` and bridge `0.4.1` remain compatible. Older servers still degrade gracefully.
 
 ## v1.4.6 changelog
 
@@ -32,7 +41,7 @@ The app is built for **direct APK distribution** from the website and third-part
 - Hardened external URLs: only absolute plain `http(s)` links open in the platform browser; custom schemes, relative URLs, control characters and userinfo URLs are rejected.
 - Requires companion plugin **1.5.0** and private bridge plugin **0.3.0** for the new server features. Older servers degrade gracefully; all new parity fields are optional.
 
-## What is actually in v1.4.6
+## What is actually in v1.4.7
 
 | Feature | Where to see it | What must be live |
 | --- | --- | --- |
@@ -153,9 +162,9 @@ Push notifications are only registered when the companion plugin is detected. Ex
 
 ## Releasing an APK
 
-1. Bump `version` in `app.json` and `package.json`, and increment `android.versionCode` in `app.json` (v1.4.6 uses `versionCode: 14`).
+1. Bump `version` in `app.json` and `package.json`, and increment `android.versionCode` in `app.json` (v1.4.7 uses `versionCode: 15`).
 2. Run `npx tsc --noEmit` and `npx expo export --platform android --output-dir dist`.
-3. Commit and push a tag: `git tag v1.4.6 && git push origin v1.4.6`.
+3. Commit and push a tag: `git tag v1.4.7 && git push origin v1.4.7`.
 4. `build-apk.yml` builds a signed ARM-only APK with EAS and attaches it to the GitHub release.
 
 Repository secrets required:
@@ -182,6 +191,9 @@ After installing the new plugin and APK, check these in order:
 8. **START A TOPIC** and **Reply** post successfully on Gistwheel without a browser CAPTCHA challenge; normal Jetonomy permissions still apply.
 9. **Profile → Messages** shows searchable, paged conversations with date dividers and grouped bubbles; opening any thread renders without a `length` crash, and optimistic sends settle into the server copy.
 10. Tapping a message notification opens the right thread, and a message sent from the website also delivers an app push notification when the recipient has a linked Mediamack account.
+11. Private messages and community replies show the sender's display name with a safe fallback; a missing name field does not crash the thread.
+12. Leaving and returning to a message, reply, topic or review composer restores the local draft; a successful submit clears it.
+13. Reviews remember the All/Editorial/Community filter, **REQUEST A REVIEW** remembers the last schema, and **Share** on a discussion opens the native share sheet.
 
 ## Useful commands
 
@@ -200,3 +212,4 @@ npx eas-cli build --platform android --profile production
 - External websites open in the platform browser through the native `/web` handoff screen.
 - Bookmarks, notification history and the query cache are stored in MMKV; tokens stay in the secure keystore.
 - Ads are disabled; no ad slots, ad SDKs or ad scripts are bundled in this release.
+- Quick writing prompts are local, offline templates. No "free no-key LLM" endpoint is bundled: public no-key AI APIs are unreliable/rate-limited and can leak user text to third parties, while reputable hosted models require a server-side key.

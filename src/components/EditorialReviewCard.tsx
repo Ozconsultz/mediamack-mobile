@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { asArray } from '@/lib/guards';
 import { formatDate } from '@/lib/html';
 import type { EditorialReviewItem } from '@/lib/types';
 import { radius, spacing, useAppTheme } from '@/theme';
@@ -21,6 +22,7 @@ export function EditorialReviewCard({
   const communityMax = Number(community?.max ?? item.aggregate?.max ?? 5) || 5;
   const communityScore = Number(community?.score ?? item.aggregate?.average ?? 0);
   const communityCount = Number(community?.count ?? item.aggregate?.count ?? 0);
+  const atAGlanceCount = asArray(item.atAGlance).length;
 
   return (
     <Pressable
@@ -66,10 +68,10 @@ export function EditorialReviewCard({
             <Ionicons name="arrow-forward" size={14} color={theme.primary} />
           </View>
         </View>
-        {item.atAGlance?.length || item.authorVerification?.verified ? (
+        {atAGlanceCount > 0 || item.authorVerification?.verified ? (
           <View style={styles.badges}>
             {item.authorVerification?.verified ? <Text style={styles.badge}>Verified</Text> : null}
-            {item.atAGlance?.length ? <Text style={styles.badge}>At a glance</Text> : null}
+            {atAGlanceCount > 0 ? <Text style={styles.badge}>At a glance</Text> : null}
           </View>
         ) : null}
       </View>

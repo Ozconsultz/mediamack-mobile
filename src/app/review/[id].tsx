@@ -24,9 +24,14 @@ import { QUERY_KEYS } from '@/config';
 import { useAuth } from '@/context/AuthContext';
 import { openExternalUrl } from '@/lib/browser';
 import { getReviewDetail, voteReview } from '@/lib/gistwheel';
+import { asArray } from '@/lib/guards';
 import { formatDate } from '@/lib/html';
 import { getPostById } from '@/lib/wp';
-import type { ReviewViewerState } from '@/lib/types';
+import type {
+  ReviewCriterion,
+  ReviewEditorialBreakdownItem,
+  ReviewViewerState,
+} from '@/lib/types';
 import { radius, spacing, useAppTheme } from '@/theme';
 
 export default function ReviewDetailScreen() {
@@ -87,13 +92,14 @@ export default function ReviewDetailScreen() {
   const aggregateMax = scoreMax(aggregate?.max ?? community?.max, 5);
   const average = Number(community?.score ?? aggregate?.average ?? 0);
   const count = Number(community?.count ?? aggregate?.count ?? 0);
-  const criteria = review.criteria ?? [];
+  const criteria = asArray<ReviewCriterion>(review?.criteria);
   const targetPostId = targetPost?.id ?? review.target_post_id;
   const permalink = review.permalink || targetPost?.permalink || fallbackPost.data?.link || '';
   const reviewedTitle = targetPost?.title || stripTitle(fallbackPost.data?.title.rendered ?? '');
   const reviewedSlug = targetPost?.slug || fallbackPost.data?.slug;
   const editorialSummary = editorial?.summary || editorial?.verdict;
-  const editorialBreakdown = editorial?.breakdown;
+  const editorialBreakdown = asArray<ReviewEditorialBreakdownItem>(editorial?.breakdown);
+  const media = asArray<{ id?: number; url?: string }>(review?.media).filter((item) => Boolean(item?.url));
   const prosCons = editorial?.prosCons;
 
   const helpful = async () => {
@@ -249,15 +255,13 @@ export default function ReviewDetailScreen() {
           onStateChange={setViewerState}
         />
 
-        {review.media && review.media.length > 0 ? (
+        {media.length > 0 ? (
           <Card>
             <Text style={styles.sectionTitle}>Photos</Text>
             <View style={styles.mediaRow}>
-              {review.media
-                .filter((media) => Boolean(media?.url))
-                .map((media) => (
-                  <Image key={media.id || media.url} source={media.url} style={styles.media} contentFit="cover" />
-                ))}
+              {media.map((item) => (
+                <Image key={item.id || item.url} source={item.url} style={styles.media} contentFit="cover" />
+              ))}
             </View>
           </Card>
         ) : null}

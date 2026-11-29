@@ -3,8 +3,10 @@ import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { openExternalUrl } from '@/lib/browser';
 import { followTarget, submitReport } from '@/lib/gistwheel';
+import { asArray, asText } from '@/lib/guards';
 import type {
   ReviewAtAGlanceItem,
+  ReviewAuthorVerificationMethod,
   ReviewAuthorVerification,
   ReviewCommunityScore,
   ReviewEditorial,
@@ -80,11 +82,12 @@ export function ReviewScoreSummary({
 export function AtAGlanceCard({ items }: { items?: ReviewAtAGlanceItem[] }) {
   const theme = useAppTheme();
   const styles = makeStyles(theme);
-  if (!items?.length) return null;
+  const safeItems = asArray<ReviewAtAGlanceItem>(items);
+  if (safeItems.length === 0) return null;
   return (
     <Card>
       <Text style={styles.sectionTitle}>At a glance</Text>
-      {items.map((item, index) => (
+      {safeItems.map((item, index) => (
         <View key={`${item.label}-${index}`} style={styles.glanceRow}>
           <Text style={styles.glanceLabel}>{item.label}</Text>
           <Text style={styles.glanceValue}>{item.value}</Text>
@@ -103,11 +106,12 @@ export function EditorialBreakdownCard({
 }) {
   const theme = useAppTheme();
   const styles = makeStyles(theme);
-  if (!breakdown?.length) return null;
+  const safeBreakdown = asArray<ReviewEditorialBreakdownItem>(breakdown);
+  if (safeBreakdown.length === 0) return null;
   return (
     <Card>
       <Text style={styles.sectionTitle}>Editorial breakdown</Text>
-      {breakdown.map((item, index) => {
+      {safeBreakdown.map((item, index) => {
         const max = scoreMax(item.max, defaultMax);
         const value = Number(item.value ?? 0);
         const pct = Math.max(0, Math.min(100, (value / max) * 100));
@@ -130,8 +134,8 @@ export function EditorialBreakdownCard({
 export function ProsConsCard({ prosCons, fallbackPros, fallbackCons }: { prosCons?: ReviewProsCons; fallbackPros?: string[]; fallbackCons?: string[] }) {
   const theme = useAppTheme();
   const styles = makeStyles(theme);
-  const pros = prosCons?.pros?.length ? prosCons.pros : (fallbackPros ?? []);
-  const cons = prosCons?.cons?.length ? prosCons.cons : (fallbackCons ?? []);
+  const pros = asArray<string>(prosCons?.pros?.length ? prosCons.pros : fallbackPros);
+  const cons = asArray<string>(prosCons?.cons?.length ? prosCons.cons : fallbackCons);
   if (pros.length === 0 && cons.length === 0) return null;
   const prosLabel = prosCons?.labels?.pros || 'Pros';
   const consLabel = prosCons?.labels?.cons || 'Cons';
@@ -159,11 +163,12 @@ export function ProsConsCard({ prosCons, fallbackPros, fallbackCons }: { prosCon
 export function ReviewLinksCard({ links }: { links?: ReviewLinkItem[] }) {
   const theme = useAppTheme();
   const styles = makeStyles(theme);
-  if (!links?.length) return null;
+  const safeLinks = asArray<ReviewLinkItem>(links);
+  if (safeLinks.length === 0) return null;
   return (
     <Card>
       <Text style={styles.sectionTitle}>Review links</Text>
-      {links.map((link, index) => (
+      {safeLinks.map((link, index) => (
         <Pressable key={`${link.url}-${index}`} onPress={() => void openExternalUrl(link.url)} style={styles.linkRow}>
           <Ionicons name="link-outline" size={16} color={theme.primary} />
           <Text style={styles.linkText}>{link.text}</Text>
@@ -178,11 +183,12 @@ export function FaqCard({ items }: { items?: ReviewFaqItem[] }) {
   const theme = useAppTheme();
   const styles = makeStyles(theme);
   const [openIndex, setOpenIndex] = useState<number | null>(0);
-  if (!items?.length) return null;
+  const safeItems = asArray<ReviewFaqItem>(items);
+  if (safeItems.length === 0) return null;
   return (
     <Card>
       <Text style={styles.sectionTitle}>FAQ</Text>
-      {items.map((item, index) => {
+      {safeItems.map((item, index) => {
         const open = openIndex === index;
         return (
           <View key={`${item.question}-${index}`} style={styles.faqItem}>
@@ -190,7 +196,11 @@ export function FaqCard({ items }: { items?: ReviewFaqItem[] }) {
               <Text style={styles.faqQuestion}>{item.question}</Text>
               <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={18} color={theme.textMuted} />
             </Pressable>
-            {open ? <Text style={styles.faqAnswer}>{item.answer.replace(/<[^>]*>/g, '').trim()}</Text> : null}
+            {open ? (
+              <Text style={styles.faqAnswer}>
+                {asText(item.answer).replace(/<[^>]*>/g, '').trim()}
+              </Text>
+            ) : null}
           </View>
         );
       })}
@@ -201,8 +211,8 @@ export function FaqCard({ items }: { items?: ReviewFaqItem[] }) {
 export function AuthorVerificationCard({ verification }: { verification?: ReviewAuthorVerification }) {
   const theme = useAppTheme();
   const styles = makeStyles(theme);
-  const methods = verification?.methods ?? [];
-  const provenance = verification?.provenance ?? [];
+  const methods = asArray<ReviewAuthorVerificationMethod>(verification?.methods);
+  const provenance = asArray<ReviewAuthorVerificationMethod>(verification?.provenance);
   if (!verification?.verified && methods.length === 0 && provenance.length === 0) return null;
   return (
     <Card>

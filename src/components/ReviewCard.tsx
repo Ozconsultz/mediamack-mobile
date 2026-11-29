@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { asArray } from '@/lib/guards';
 import { formatDate } from '@/lib/html';
-import type { Review } from '@/lib/types';
+import type { Review, ReviewCriterion } from '@/lib/types';
 import { useAppTheme, radius, spacing } from '@/theme';
 import { Avatar } from './Avatar';
 import { Rating } from './ui';
@@ -25,15 +26,18 @@ export function ReviewCard({
   const styles = makeStyles(theme);
   const [expanded, setExpanded] = useState(false);
   const name = authorName || review.author_name || 'Community member';
-  const pros = review.pros ?? [];
-  const cons = review.cons ?? [];
-  const criteria = review.criteria ?? [];
-  const media = (review.media ?? []).filter((entry) => Boolean(entry?.url));
+  const body = typeof review.review_body === 'string' ? review.review_body : '';
+  const pros = asArray<string>(review.pros);
+  const cons = asArray<string>(review.cons);
+  const criteria = asArray<ReviewCriterion>(review.criteria);
+  const media = asArray<{ id?: number; url?: string }>(review.media).filter((entry) => Boolean(entry?.url));
   const max = Number(maxRating ?? review.community?.max ?? 5) || 5;
   const rating = Number(review.rating ?? 0);
-  const hasEditorial = Boolean(review.editorial?.summary || review.editorial?.score || review.editorial?.breakdown?.length);
-  const hasAtAGlance = Boolean(review.atAGlance?.length);
-  const hasFaq = Boolean(review.faq?.length);
+  const hasEditorial = Boolean(
+    review.editorial?.summary || review.editorial?.score || asArray(review.editorial?.breakdown).length,
+  );
+  const hasAtAGlance = asArray(review.atAGlance).length > 0;
+  const hasFaq = asArray(review.faq).length > 0;
   const verified = Boolean(review.authorVerification?.verified);
 
   return (
@@ -70,12 +74,12 @@ export function ReviewCard({
       </View>
 
       {review.review_title ? <Text style={styles.title}>{review.review_title}</Text> : null}
-      {review.review_body ? (
+      {body ? (
         <>
           <Text style={styles.body} numberOfLines={expanded ? undefined : 4}>
-            {review.review_body}
+            {body}
           </Text>
-          {review.review_body.length > 180 ? (
+          {body.length > 180 ? (
             <Pressable onPress={() => setExpanded((value) => !value)} hitSlop={8}>
               <Text style={styles.more}>{expanded ? 'Show less' : 'Read full review'}</Text>
             </Pressable>

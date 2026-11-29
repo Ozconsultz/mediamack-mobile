@@ -10,6 +10,7 @@ import {
   getCommunitySpaces,
   type CommunitySpace,
 } from '@/lib/gistwheelCommunity';
+import { asArray } from '@/lib/guards';
 import { spacing, useAppTheme } from '@/theme';
 
 export default function CommunitySpacesScreen() {
@@ -23,7 +24,7 @@ export default function CommunitySpacesScreen() {
     staleTime: 10 * 60 * 1000,
   });
 
-  const items = spaces.data?.items ?? [];
+  const items = asArray<CommunitySpace>(spaces.data?.items);
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>

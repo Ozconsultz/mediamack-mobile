@@ -153,11 +153,61 @@ function first<T = unknown>(source: Record<string, unknown>, keys: string[]): T 
 }
 
 function normalizeAuthor(value: unknown): CommunityAuthor | undefined {
+  if (typeof value === 'string' || typeof value === 'number') {
+    const label = text(value);
+    return label ? { displayName: label, name: label } : undefined;
+  }
+
   const source = record(value);
   if (Object.keys(source).length === 0) return undefined;
-  const authorId = id(first(source, ['id', 'user_id', 'member_id']));
-  const name = text(first(source, ['displayName', 'display_name', 'name', 'username']));
-  const avatarUrl = text(first(source, ['avatarUrl', 'avatar_url', 'avatar']));
+  const authorId = id(
+    first(source, [
+      'id',
+      'user_id',
+      'member_id',
+      'userId',
+      'author_id',
+      'user.id',
+      'member.id',
+    ]),
+  );
+  const firstName = text(first(source, ['firstName', 'first_name', 'given_name']));
+  const lastName = text(first(source, ['lastName', 'last_name', 'family_name']));
+  const combined = [firstName, lastName].filter(Boolean).join(' ');
+  const name =
+    text(
+      first(source, [
+        'displayName',
+        'display_name',
+        'display',
+        'name',
+        'username',
+        'user_name',
+        'user_login',
+        'user_nicename',
+        'nickname',
+        'fullName',
+        'full_name',
+        'author.displayName',
+        'author.display_name',
+        'author.name',
+        'user.displayName',
+        'user.name',
+      ]),
+    ) || combined;
+  const avatarUrl = text(
+    first(source, [
+      'avatarUrl',
+      'avatar_url',
+      'avatar',
+      'image',
+      'photo',
+      'profileImage',
+      'profile_image',
+      'user.avatarUrl',
+      'avatar.urls.full',
+    ]),
+  );
   const result: CommunityAuthor = { ...source };
   if (authorId !== undefined) result.id = authorId;
   if (name) {
@@ -208,7 +258,17 @@ export function normalizeCommunityTopic(value: unknown): CommunityTopic | undefi
       first(source, ['content', 'message', 'body', 'description', 'excerpt', 'text']),
     ),
     contentHtml: text(first(source, ['contentHtml', 'content_html', 'html'])),
-    author: normalizeAuthor(first(source, ['author', 'user', 'member', 'sender'])),
+    author: normalizeAuthor(
+      first(source, [
+        'author',
+        'user',
+        'member',
+        'sender',
+        'author_name',
+        'displayName',
+        'display_name',
+      ]),
+    ),
     createdAt: text(first(source, ['createdAt', 'created_at', 'created_at_gmt', 'date'])),
     updatedAt: text(first(source, ['updatedAt', 'updated_at'])),
     counts: record(first(source, ['counts', 'stats'])),

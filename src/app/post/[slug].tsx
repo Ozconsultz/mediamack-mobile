@@ -21,8 +21,10 @@ import { QUERY_KEYS } from '@/config';
 import { useAuth } from '@/context/AuthContext';
 import { openExternalUrl } from '@/lib/browser';
 import { getReviewSummary, getReviews } from '@/lib/gistwheel';
+import { asArray, asText } from '@/lib/guards';
 import { formatDate, stripHtml } from '@/lib/html';
 import { getBookmarks, toggleBookmark } from '@/lib/storage';
+import type { Review } from '@/lib/types';
 import { getPostBySlug } from '@/lib/wp';
 import { radius, spacing, useAppTheme } from '@/theme';
 
@@ -78,14 +80,15 @@ export default function PostScreen() {
     );
   }
 
-  const title = stripHtml(post.title.rendered);
+  const title = stripHtml(asText(post.title?.rendered));
   const category = post._embedded?.['wp:term']?.[0]?.[0]?.name ?? 'Review';
   const media = post._embedded?.['wp:featuredmedia']?.[0];
   const heroImage =
     media?.media_details?.sizes?.medium_large?.source_url ??
     media?.source_url ??
     post.yoast_head_json?.og_image?.[0]?.url;
-  const readMinutes = Math.max(1, Math.ceil(stripHtml(post.content.rendered).length / 1000));
+  const readMinutes = Math.max(1, Math.ceil(stripHtml(asText(post.content?.rendered)).length / 1000));
+  const recentReviews = asArray<Review>(reviews.data?.reviews);
   const summaryData = summary.data;
   const aggregateMax = scoreMax(summaryData?.aggregate?.max ?? summaryData?.display?.max, 5);
   const average = Number(summaryData?.display?.rating ?? summaryData?.aggregate?.average ?? 0);
@@ -197,10 +200,10 @@ export default function PostScreen() {
         <FaqCard items={summaryData?.faq as any} />
         <AuthorVerificationCard verification={summaryData?.authorVerification as any} />
 
-        {reviews.data?.reviews?.length ? (
+        {recentReviews.length > 0 ? (
           <View style={styles.reviewsBlock}>
             <Text style={styles.sectionTitle}>Recent reviews</Text>
-            {reviews.data.reviews.map((review) => (
+            {recentReviews.map((review) => (
               <ReviewCard
                 key={review.id}
                 review={review}
