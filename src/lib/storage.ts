@@ -1,4 +1,5 @@
 import { mmkv } from './mmkv';
+import { clearTokens } from './token';
 
 export const STORAGE_KEYS = {
   bookmarks: 'mediamack.bookmarks',
@@ -91,6 +92,13 @@ export async function markNotificationsRead(): Promise<void> {
 
 export async function clearNotifications(): Promise<void> {
   mmkv.delete(STORAGE_KEYS.notifications);
+}
+
+/** Clears app-local state and secure auth tokens for crash recovery. */
+export async function resetLocalData(): Promise<void> {
+  Object.values(STORAGE_KEYS).forEach((key) => mmkv.delete(key));
+  mmkv.delete('mediamack.query-cache');
+  await clearTokens();
 }
 
 async function readJson<T>(key: string): Promise<T | null> {

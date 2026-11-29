@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Linking } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { LockOverlay } from '@/components/LockOverlay';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { UpdatePrompt } from '@/components/UpdatePrompt';
@@ -58,8 +59,10 @@ function RootNavigator() {
 
 export default function RootLayout() {
   return (
-    <AppProviders>
-      <RootNavigator />
-    </AppProviders>
+    <ErrorBoundary>
+      <AppProviders>
+        <RootNavigator />
+      </AppProviders>
+    </ErrorBoundary>
   );
 }
