@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AppHeader } from '@/components/AppHeader';
@@ -12,10 +12,13 @@ import {
   ensureBridgeToken,
   friendlyBridgeError,
   getBridgeThread,
+  isMineMessage,
   messageText,
+  normalizeBridgeMessage,
   sendBridgeMessage,
   type BridgeMessage,
 } from '@/lib/bridge';
+import { stripHtml } from '@/lib/html';
 import { radius, spacing, useAppTheme } from '@/theme';
 
 type BridgeState = 'checking' | 'ready' | 'error';
@@ -30,6 +33,7 @@ export default function MessageThreadScreen() {
   const styles = makeStyles(theme);
 
   const auth = useAuth();
+  const currentUserId = auth.user?.id;
   // Other AuthContext versions may expose a manual bridge refresh; optional
   // access keeps this screen compatible with either shape.
   const refreshBridgeSession = (
@@ -56,6 +60,16 @@ export default function MessageThreadScreen() {
     enabled: bridgeState === 'ready' && id > 0,
   });
 
+  // Normalize defensively: upstream MVS fields and bridge normalizers vary.
+  // Keep this hook above all early returns so React's hook order stays stable.
+  const messages = useMemo(
+    () =>
+      (query.data?.messages ?? [])
+        .map((raw, index) => normalizeBridgeMessage(raw, currentUserId, `thread-${id}-${index}`))
+        .filter((message): message is BridgeMessage => Boolean(message)),
+    [query.data?.messages, currentUserId, id],
+  );
+
   const send = useMutation({
     mutationFn: (content: string) => sendBridgeMessage({ conversationId: id, content }),
     onSuccess: async () => {
@@ -80,7 +94,7 @@ export default function MessageThreadScreen() {
   if (bridgeState === 'checking') {
     return (
       <SafeAreaView style={styles.safe}>
-        <LoadingState label="Checking Gistwheel connection…" />
+        <LoadingState label="Checking Gistwheel connectionâ€¦" />
       </SafeAreaView>
     );
   }
@@ -102,7 +116,7 @@ export default function MessageThreadScreen() {
   if (query.isPending) {
     return (
       <SafeAreaView style={styles.safe}>
-        <LoadingState label="Loading conversation…" />
+        <LoadingState label="Loading conversationâ€¦" />
       </SafeAreaView>
     );
   }
@@ -119,16 +133,18 @@ export default function MessageThreadScreen() {
     );
   }
 
-  const messages = query.data?.messages ?? [];
-
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.screen}>
         <AppHeader title="Conversation" subtitle={`Thread ${id}`} showBack />
         <ScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
           {messages.length === 0 ? <Text style={styles.empty}>No messages in this thread yet.</Text> : null}
-          {messages.map((message, index) => (
-            <MessageBubble key={String(message.id ?? index)} message={message} />
+          {messages.map((message) => (
+            <MessageBubble
+              key={String(message.id)}
+              message={message}
+              currentUserId={currentUserId}
+            />
           ))}
           {send.isError ? (
             <View style={styles.sendError}>
@@ -146,7 +162,7 @@ export default function MessageThreadScreen() {
           <TextInput
             value={draft}
             onChangeText={setDraft}
-            placeholder="Write a message…"
+            placeholder="Write a messageâ€¦"
             placeholderTextColor={theme.textMuted}
             style={styles.input}
             multiline
@@ -170,18 +186,32 @@ export default function MessageThreadScreen() {
   );
 }
 
-function MessageBubble({ message }: { message: BridgeMessage }) {
+function MessageBubble({
+  message,
+  currentUserId,
+}: {
+  message: BridgeMessage;
+  currentUserId?: number;
+}) {
   const theme = useAppTheme();
   const styles = makeStyles(theme);
-  const mine = Boolean(message.viewerState?.isMine);
+  // viewerState.isMine is often missing from MVS/Jetonomy payloads; the helper
+  // falls back to explicit flags and sender-id comparison.
+  const mine = isMineMessage(message, currentUserId);
   const name = message.author?.displayName || message.author?.name || 'Member';
+  // Plain text is always rendered; strip HTML as an explicit fallback when the
+  // normalized message has no plain text but still carries safe HTML.
+  const text =
+    messageText(message) ||
+    stripHtml(typeof message.contentHtml === 'string' ? message.contentHtml : '') ||
+    'Message';
 
   return (
     <View style={[styles.bubbleRow, mine ? styles.mineRow : null]}>
       {!mine ? <Avatar name={name} uri={message.author?.avatarUrl} size={28} /> : null}
       <View style={[styles.bubble, mine ? styles.mineBubble : null]}>
         {!mine ? <Text style={styles.sender}>{name}</Text> : null}
-        <Text style={mine ? styles.mineText : styles.theirText}>{messageText(message)}</Text>
+        <Text style={mine ? styles.mineText : styles.theirText}>{text}</Text>
       </View>
     </View>
   );

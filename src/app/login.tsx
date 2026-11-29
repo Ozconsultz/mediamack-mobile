@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import * as WebBrowser from 'expo-web-browser';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { AppHeader } from '@/components/AppHeader';
@@ -308,7 +308,7 @@ export default function LoginScreen() {
         ) : null}
 
         <Button
-          title={detecting ? 'Checking site…' : 'Sign in with email'}
+          title={detecting ? 'Checking siteâ€¦' : 'Sign in with email'}
           onPress={submit}
           loading={busy}
           disabled={detecting || busy}

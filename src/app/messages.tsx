@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FlashList } from '@shopify/flash-list';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { AppHeader } from '@/components/AppHeader';
@@ -85,7 +85,7 @@ export default function MessagesScreen() {
           ) : !user ? (
             <EmptyState title="Sign in to see messages" message="Sign in to your Gistwheel account to view conversations." />
           ) : bridgeState === 'checking' || query.isPending ? (
-            <LoadingState label={bridgeState === 'checking' ? 'Checking Gistwheel connection…' : 'Loading conversations…'} />
+            <LoadingState label={bridgeState === 'checking' ? 'Checking Gistwheel connectionâ€¦' : 'Loading conversationsâ€¦'} />
           ) : query.isError ? (
             <BridgeErrorState
               message={friendlyBridgeError(query.error, 'Conversations could not be loaded. Please try again.')}

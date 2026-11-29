@@ -2,7 +2,7 @@
   "expo": {
     "name": "Mediamack",
     "slug": "mediamack-mobile",
-    "version": "1.4.2",
+    "version": "1.4.3",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -22,22 +22,24 @@
         }
       ],
       [
-        "expo-camera",
-        {
-          "cameraPermission": "Allow Mediamack to use the camera so you can attach photos to your reviews."
-        }
-      ],
-      [
         "expo-image-picker",
         {
           "photosPermission": "Allow Mediamack to access your photos so you can attach them to reviews.",
           "cameraPermission": "Allow Mediamack to use the camera so you can attach photos to your reviews."
         }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "buildArchs": ["arm64-v8a", "armeabi-v7a"]
+          }
+        }
       ]
     ],
     "android": {
       "package": "com.gistwheel.mediamack",
-      "versionCode": 10,
+      "versionCode": 11,
       "permissions": [
         "CAMERA",
         "READ_MEDIA_IMAGES",

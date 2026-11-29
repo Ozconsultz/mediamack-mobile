@@ -1,13 +1,24 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { AppHeader } from '@/components/AppHeader';
-import { ArticleHtml } from '@/components/ArticleHtml';
 import { Avatar } from '@/components/Avatar';
+import {
+  AtAGlanceCard,
+  AuthorVerificationCard,
+  EditorialBreakdownCard,
+  FaqCard,
+  ProsConsCard,
+  RequestedByCard,
+  ReviewLinksCard,
+  ReviewScoreSummary,
+  ViewerActionsCard,
+  scoreMax,
+} from '@/components/ReviewParity';
 import { Button, Card, ErrorState, LoadingState, Rating } from '@/components/ui';
 import { QUERY_KEYS } from '@/config';
 import { useAuth } from '@/context/AuthContext';
@@ -15,6 +26,7 @@ import { openExternalUrl } from '@/lib/browser';
 import { getReviewDetail, voteReview } from '@/lib/gistwheel';
 import { formatDate } from '@/lib/html';
 import { getPostById } from '@/lib/wp';
+import type { ReviewViewerState } from '@/lib/types';
 import { radius, spacing, useAppTheme } from '@/theme';
 
 export default function ReviewDetailScreen() {
@@ -24,6 +36,7 @@ export default function ReviewDetailScreen() {
   const { user } = useAuth();
   const theme = useAppTheme();
   const [voting, setVoting] = useState(false);
+  const [viewerState, setViewerState] = useState<ReviewViewerState | undefined>(undefined);
   const styles = makeStyles(theme);
 
   const query = useQuery({
@@ -31,9 +44,21 @@ export default function ReviewDetailScreen() {
     queryFn: ({ signal }) => getReviewDetail(id, signal),
     enabled: id > 0,
   });
-  const review = query.data?.review;
-  const aggregate = query.data?.aggregate;
-  const targetPost = query.data?.targetPost;
+  const detail = query.data;
+  const review = detail?.review;
+  const aggregate = detail?.aggregate;
+  const targetPost = detail?.targetPost;
+  const editorial = detail?.editorial ?? review?.editorial;
+  const atAGlance = detail?.atAGlance ?? review?.atAGlance;
+  const faq = detail?.faq ?? review?.faq;
+  const community = detail?.community ?? review?.community;
+  const authorVerification = detail?.authorVerification ?? review?.authorVerification;
+  const requestedBy = detail?.requestedBy ?? review?.requestedBy;
+  const reviewForm = detail?.reviewForm ?? review?.reviewForm;
+
+  useEffect(() => {
+    setViewerState(detail?.viewerState ?? review?.viewerState);
+  }, [detail?.viewerState, review?.viewerState]);
 
   const fallbackPost = useQuery({
     queryKey: [QUERY_KEYS.post, review?.target_post_id ?? 0],
@@ -59,13 +84,17 @@ export default function ReviewDetailScreen() {
     );
   }
 
+  const aggregateMax = scoreMax(aggregate?.max ?? community?.max, 5);
+  const average = Number(community?.score ?? aggregate?.average ?? 0);
+  const count = Number(community?.count ?? aggregate?.count ?? 0);
   const criteria = review.criteria ?? [];
-  const average = Number(aggregate?.average ?? 0);
-  const count = Number(aggregate?.count ?? 0);
+  const targetPostId = targetPost?.id ?? review.target_post_id;
   const permalink = review.permalink || targetPost?.permalink || fallbackPost.data?.link || '';
   const reviewedTitle = targetPost?.title || stripTitle(fallbackPost.data?.title.rendered ?? '');
   const reviewedSlug = targetPost?.slug || fallbackPost.data?.slug;
-  const editorialContent = targetPost?.contentHtml || '';
+  const editorialSummary = editorial?.summary || editorial?.verdict;
+  const editorialBreakdown = editorial?.breakdown;
+  const prosCons = editorial?.prosCons;
 
   const helpful = async () => {
     if (!user) {
@@ -87,6 +116,16 @@ export default function ReviewDetailScreen() {
   const share = () => {
     const title = review.review_title || reviewedTitle || 'Community review';
     void Share.share({ message: permalink ? `${title}\n${permalink}` : title, url: permalink || undefined });
+  };
+
+  const writeReview = () => {
+    if (!targetPostId) return;
+    const next = `/review/new?postId=${targetPostId}&postTitle=${encodeURIComponent(reviewedTitle || 'Item')}`;
+    if (!user) {
+      router.push(`/login?next=${encodeURIComponent(next)}`);
+      return;
+    }
+    router.push(next as never);
   };
 
   return (
@@ -133,23 +172,36 @@ export default function ReviewDetailScreen() {
             </View>
           ) : null}
           {review.location ? <Text style={styles.muted}>Location: {review.location}</Text> : null}
+          {review.proof_url ? <Text style={styles.muted}>Proof: {review.proof_url}</Text> : null}
           {review.trust_level ? <Text style={styles.muted}>Trust level: {review.trust_level}</Text> : null}
           {review.source ? <Text style={styles.source}>{review.source}</Text> : null}
         </Card>
 
-        {editorialContent ? (
+        <ReviewScoreSummary
+          editorial={editorial}
+          community={community}
+          aggregateMax={aggregateMax}
+          aggregateAverage={Number(aggregate?.average ?? 0)}
+          aggregateCount={Number(aggregate?.count ?? 0)}
+        />
+
+        {editorialSummary ? (
           <Card>
-            <Text style={styles.sectionTitle}>Editorial verdict</Text>
-            <ArticleHtml html={editorialContent} />
+            <Text style={styles.sectionTitle}>Editorial summary</Text>
+            <Text style={styles.body}>{editorialSummary}</Text>
           </Card>
         ) : null}
 
+        <AtAGlanceCard items={atAGlance} />
+        <EditorialBreakdownCard breakdown={editorialBreakdown} defaultMax={scoreMax(editorial?.max, 5)} />
+
         {criteria.length > 0 ? (
           <Card>
-            <Text style={styles.sectionTitle}>Feature ratings</Text>
+            <Text style={styles.sectionTitle}>Community ratings</Text>
             {criteria.map((criterion, index) => {
               const score = Number(criterion.score ?? 0);
-              const max = Number(criterion.weight ?? 5) || 5;
+              const criterionFormMax = reviewForm?.criteria?.find((item) => item.key === criterion.key)?.max;
+              const max = scoreMax(criterion.max ?? criterionFormMax ?? aggregateMax, 5);
               return (
                 <View key={`${criterion.key}-${index}`} style={styles.criterion}>
                   <View style={styles.criterionTop}>
@@ -170,23 +222,32 @@ export default function ReviewDetailScreen() {
           </Card>
         ) : null}
 
-        {review.pros?.length || review.cons?.length ? (
+        <ProsConsCard prosCons={prosCons} fallbackPros={review.pros} fallbackCons={review.cons} />
+        <ReviewLinksCard links={editorial?.links} />
+        <FaqCard items={faq} />
+
+        {count > 0 || average > 0 ? (
           <Card>
-            <Text style={styles.sectionTitle}>Highlights</Text>
-            {review.pros?.map((pro, index) => (
-              <View key={`pro-${index}`} style={styles.highlightRow}>
-                <Ionicons name="add-circle-outline" size={17} color="#1E7A50" />
-                <Text style={styles.highlightText}>{pro}</Text>
-              </View>
-            ))}
-            {review.cons?.map((con, index) => (
-              <View key={`con-${index}`} style={styles.highlightRow}>
-                <Ionicons name="remove-circle-outline" size={17} color="#B13A3A" />
-                <Text style={styles.highlightText}>{con}</Text>
-              </View>
-            ))}
+            <Text style={styles.sectionTitle}>Community aggregate</Text>
+            <View style={styles.ratingRow}>
+              <Rating value={(average / aggregateMax) * 5} size={18} />
+              <Text style={styles.aggregate}>{average.toFixed(1)}/{aggregateMax}</Text>
+              <Text style={styles.muted}>from {count} review{count === 1 ? '' : 's'}</Text>
+            </View>
           </Card>
         ) : null}
+
+        <AuthorVerificationCard verification={authorVerification} />
+        <RequestedByCard requestedBy={requestedBy} />
+        <ViewerActionsCard
+          viewerState={viewerState}
+          followTargetType="item"
+          followTargetId={targetPostId}
+          reportTargetType={targetPostId ? 'post' : 'review'}
+          reportTargetId={targetPostId ?? id}
+          canInteract={Boolean(user)}
+          onStateChange={setViewerState}
+        />
 
         {review.media && review.media.length > 0 ? (
           <Card>
@@ -201,15 +262,11 @@ export default function ReviewDetailScreen() {
           </Card>
         ) : null}
 
-        {count > 0 ? (
-          <Card>
-            <Text style={styles.sectionTitle}>Community aggregate</Text>
-            <View style={styles.ratingRow}>
-              <Rating value={average} size={18} />
-              <Text style={styles.aggregate}>{average.toFixed(1)}</Text>
-              <Text style={styles.muted}>from {count} review{count === 1 ? '' : 's'}</Text>
-            </View>
-          </Card>
+        {targetPostId ? (
+          <Button
+            title="Write a review"
+            onPress={writeReview}
+          />
         ) : null}
 
         {reviewedSlug ? (
@@ -264,8 +321,6 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
     criterionScore: { color: theme.textMuted, fontSize: 12 },
     barTrack: { height: 7, borderRadius: radius.pill, backgroundColor: theme.surfaceAlt, overflow: 'hidden' },
     barFill: { height: '100%', backgroundColor: theme.primary, borderRadius: radius.pill },
-    highlightRow: { flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-start', marginBottom: spacing.sm },
-    highlightText: { color: theme.text, fontSize: 13, flex: 1 },
     mediaRow: { flexDirection: 'row', gap: spacing.sm, flexWrap: 'wrap' },
     media: { width: 96, height: 96, borderRadius: radius.md, backgroundColor: theme.surfaceAlt },
     ratingRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },

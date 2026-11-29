@@ -1,13 +1,24 @@
 import { Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
-import { Ionicons } from '@expo/vector-icons';
-import { useLocalSearchParams } from 'expo-router';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { AppHeader } from '@/components/AppHeader';
 import { ArticleHtml } from '@/components/ArticleHtml';
-import { Button, ErrorState, LoadingState } from '@/components/ui';
+import {
+  AtAGlanceCard,
+  AuthorVerificationCard,
+  FaqCard,
+  ReviewLinksCard,
+  ReviewScoreSummary,
+  scoreMax,
+} from '@/components/ReviewParity';
+import { Button, Card, ErrorState, LoadingState, Rating } from '@/components/ui';
+import { QUERY_KEYS } from '@/config';
+import { useAuth } from '@/context/AuthContext';
 import { openExternalUrl } from '@/lib/browser';
+import { getReviewSummary } from '@/lib/gistwheel';
 import { getGistwheelArticleById } from '@/lib/gistwheelArticles';
 import { formatDate, stripHtml } from '@/lib/html';
 import { radius, spacing, useAppTheme } from '@/theme';
@@ -15,6 +26,8 @@ import { radius, spacing, useAppTheme } from '@/theme';
 export default function GistwheelArticleScreen() {
   const params = useLocalSearchParams<{ id: string }>();
   const id = Number(params.id ?? 0);
+  const router = useRouter();
+  const { user } = useAuth();
   const theme = useAppTheme();
   const styles = makeStyles(theme);
 
@@ -24,6 +37,11 @@ export default function GistwheelArticleScreen() {
     enabled: id > 0,
   });
   const post = query.data;
+  const summary = useQuery({
+    queryKey: [QUERY_KEYS.reviewSummary, post?.id ?? 0],
+    queryFn: ({ signal }) => getReviewSummary(post!.id, signal),
+    enabled: Boolean(post?.id),
+  });
 
   if (query.isPending) {
     return (
@@ -47,6 +65,10 @@ export default function GistwheelArticleScreen() {
   const media = post._embedded?.['wp:featuredmedia']?.[0];
   const hero = media?.media_details?.sizes?.medium_large?.source_url ?? media?.source_url;
   const category = post._embedded?.['wp:term']?.[0]?.[0]?.name ?? 'Gistwheel';
+  const summaryData = summary.data;
+  const aggregateMax = scoreMax(summaryData?.aggregate?.max ?? summaryData?.display?.max, 5);
+  const average = Number(summaryData?.display?.rating ?? summaryData?.aggregate?.average ?? 0);
+  const count = Number(summaryData?.aggregate?.count ?? 0);
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -75,9 +97,44 @@ export default function GistwheelArticleScreen() {
             <Text style={styles.title}>{title}</Text>
             <Text style={styles.meta}>{formatDate(post.date)}</Text>
             <View style={styles.divider} />
-            <ArticleHtml html={post.content.rendered} />
+            <ArticleHtml
+              html={post.content.rendered}
+              {...({ protected: post.content?.protected, fallbackUrl: post.link } as any)}
+            />
           </View>
         </View>
+
+        {count > 0 || average > 0 ? (
+          <Card style={{ marginTop: spacing.md }}>
+            <Text style={styles.sectionTitle}>Review summary</Text>
+            <View style={styles.ratingRow}>
+              <Rating value={(average / aggregateMax) * 5} size={18} />
+              <Text style={styles.ratingValue}>{average.toFixed(1)}/{aggregateMax}</Text>
+              <Text style={styles.meta}>{count} review{count === 1 ? '' : 's'}</Text>
+            </View>
+          </Card>
+        ) : null}
+
+        <ReviewScoreSummary
+          editorial={summaryData?.editorial}
+          community={summaryData?.communityScore ?? (count > 0 ? { score: average, max: aggregateMax, count } : undefined)}
+          aggregateMax={aggregateMax}
+          aggregateAverage={average}
+          aggregateCount={count}
+        />
+        <AtAGlanceCard items={summaryData?.atAGlance as any} />
+        <ReviewLinksCard links={(summaryData?.reviewLinks ?? summaryData?.links) as any} />
+        <FaqCard items={summaryData?.faq as any} />
+        <AuthorVerificationCard verification={summaryData?.authorVerification as any} />
+
+        <Button
+          title={user ? 'Write a review' : 'Sign in to review'}
+          onPress={() =>
+            user
+              ? router.push({ pathname: '/review/new', params: { postId: String(post.id), postTitle: title } })
+              : router.push(`/login?next=${encodeURIComponent(`/review/new?postId=${post.id}&postTitle=${encodeURIComponent(title)}`)}` as never)
+          }
+        />
 
         <Button
           title="View original article on Gistwheel"
@@ -114,5 +171,8 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
     title: { color: theme.text, fontSize: 23, fontWeight: '800', lineHeight: 30 },
     meta: { color: theme.textMuted, fontSize: 12, marginTop: spacing.sm },
     divider: { height: 1, backgroundColor: theme.border, marginVertical: spacing.md },
+    sectionTitle: { color: theme.text, fontSize: 16, fontWeight: '800', marginBottom: spacing.sm },
+    ratingRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+    ratingValue: { color: theme.text, fontSize: 16, fontWeight: '800' },
   });
 }

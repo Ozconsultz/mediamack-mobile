@@ -1,6 +1,6 @@
 {
   "name": "mediamack-mobile",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "main": "index.ts",
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
@@ -11,7 +11,7 @@
     "expo": "~58.1.0",
     "expo-application": "~58.1.2",
     "expo-auth-session": "~58.0.20",
-    "expo-camera": "~58.0.14",
+    "expo-build-properties": "~58.0.12",
     "expo-constants": "~58.0.16",
     "expo-crypto": "~58.0.9",
     "expo-device": "~58.0.5",

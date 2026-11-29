@@ -1,10 +1,10 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { formatDate } from '@/lib/html';
 import type { EditorialReviewItem } from '@/lib/types';
 import { radius, spacing, useAppTheme } from '@/theme';
-import { Rating } from './ui';
+/* rating stars omitted for compact parity display */
 
 export function EditorialReviewCard({
   item,
@@ -15,7 +15,12 @@ export function EditorialReviewCard({
 }) {
   const theme = useAppTheme();
   const styles = makeStyles(theme);
-  const rating = Number(item.rating ?? item.aggregate?.average ?? 0);
+  const editorialMax = Number(item.editorialMax ?? 5) || 5;
+  const editorialScore = Number(item.editorialScore ?? item.rating ?? item.aggregate?.average ?? 0);
+  const community = item.communityScore;
+  const communityMax = Number(community?.max ?? item.aggregate?.max ?? 5) || 5;
+  const communityScore = Number(community?.score ?? item.aggregate?.average ?? 0);
+  const communityCount = Number(community?.count ?? item.aggregate?.count ?? 0);
 
   return (
     <Pressable
@@ -42,18 +47,31 @@ export function EditorialReviewCard({
           </Text>
         ) : null}
         <View style={styles.footer}>
-          <View style={styles.ratingRow}>
-            <Rating value={rating} size={13} />
-            {rating > 0 ? <Text style={styles.ratingText}>{rating.toFixed(1)}</Text> : null}
-            {Number(item.aggregate?.count ?? 0) > 0 ? (
-              <Text style={styles.countText}>({item.aggregate?.count})</Text>
+          <View style={styles.scores}>
+            {editorialScore > 0 ? (
+              <View style={styles.scorePill}>
+                <Text style={styles.scoreLabel}>Editorial</Text>
+                <Text style={styles.scoreValue}>{editorialScore.toFixed(1)}/{editorialMax}</Text>
+              </View>
+            ) : null}
+            {communityScore > 0 || communityCount > 0 ? (
+              <View style={styles.scorePill}>
+                <Text style={styles.scoreLabel}>Community</Text>
+                <Text style={styles.scoreValue}>{communityScore.toFixed(1)}/{communityMax}</Text>
+              </View>
             ) : null}
           </View>
           <View style={styles.openRow}>
-            <Text style={styles.open}>Read full review</Text>
+            <Text style={styles.open}>Read</Text>
             <Ionicons name="arrow-forward" size={14} color={theme.primary} />
           </View>
         </View>
+        {item.atAGlance?.length || item.authorVerification?.verified ? (
+          <View style={styles.badges}>
+            {item.authorVerification?.verified ? <Text style={styles.badge}>Verified</Text> : null}
+            {item.atAGlance?.length ? <Text style={styles.badge}>At a glance</Text> : null}
+          </View>
+        ) : null}
       </View>
     </Pressable>
   );
@@ -83,10 +101,13 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
       gap: spacing.sm,
       marginTop: spacing.sm,
     },
-    ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-    ratingText: { color: theme.text, fontSize: 12, fontWeight: '800' },
-    countText: { color: theme.textMuted, fontSize: 11 },
+    scores: { flexDirection: 'row', gap: spacing.xs, flexWrap: 'wrap', flex: 1 },
+    scorePill: { backgroundColor: theme.surfaceAlt, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 4, flexDirection: 'row', gap: 4, alignItems: 'center' },
+    scoreLabel: { color: theme.textMuted, fontSize: 10, fontWeight: '700' },
+    scoreValue: { color: theme.text, fontSize: 10, fontWeight: '800' },
     openRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
     open: { color: theme.primary, fontSize: 12, fontWeight: '800' },
+    badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: spacing.sm },
+    badge: { backgroundColor: theme.surfaceAlt, color: theme.textMuted, fontSize: 10, fontWeight: '700', paddingHorizontal: 8, paddingVertical: 4, borderRadius: radius.pill, overflow: 'hidden' },
   });
 }

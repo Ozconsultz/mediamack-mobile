@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useAppTheme, radius, spacing } from '@/theme';
 
 export function Card({
@@ -134,7 +134,7 @@ export function EmptyState({ title, message }: { title: string; message?: string
   );
 }
 
-export function LoadingState({ label = 'Loading…' }: { label?: string }) {
+export function LoadingState({ label = 'Loadingâ€¦' }: { label?: string }) {
   const theme = useAppTheme();
   const styles = makeStyles(theme);
   return (

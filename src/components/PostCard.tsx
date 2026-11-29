@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { excerptPreview, formatDate, stripHtml } from '@/lib/html';
 import type { WPPost } from '@/lib/types';
@@ -68,7 +68,7 @@ export function PostCard({ post, bookmarked = false, featured = false, onToggleB
         <View style={styles.footer}>
           <View style={styles.metaBlock}>
             <Text style={styles.meta} numberOfLines={1}>
-              {[author?.name, formatDate(post.date)].filter(Boolean).join(' · ') || 'Mediamack'}
+              {[author?.name, formatDate(post.date)].filter(Boolean).join(' Â· ') || 'Mediamack'}
             </Text>
             <Text style={styles.readTime}>{readMinutes} min read</Text>
           </View>

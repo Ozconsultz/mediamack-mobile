@@ -74,7 +74,117 @@ export interface ReviewCriterion {
   key: string;
   label: string;
   score: number;
+  max?: number;
   weight?: number;
+}
+
+export interface ReviewEditorialBreakdownItem {
+  label: string;
+  value: number;
+  max?: number;
+}
+
+export interface ReviewProsCons {
+  pros: string[];
+  cons: string[];
+  labels?: { pros?: string; cons?: string };
+}
+
+export interface ReviewLinkItem {
+  text: string;
+  url: string;
+  nofollow?: boolean;
+}
+
+export interface ReviewAtAGlanceItem {
+  name?: string;
+  label: string;
+  type?: string;
+  value: string;
+  source?: string;
+  jsonld?: boolean;
+}
+
+export interface ReviewFaqItem {
+  question: string;
+  answer: string;
+}
+
+export interface ReviewCommunityScore {
+  score?: number;
+  max?: number;
+  count?: number;
+  votes?: number;
+}
+
+export interface ReviewAuthorVerificationMethod {
+  key?: string;
+  label: string;
+  at?: string;
+  status?: string;
+}
+
+export interface ReviewAuthorVerification {
+  verified?: boolean;
+  methods?: ReviewAuthorVerificationMethod[];
+  provenance?: ReviewAuthorVerificationMethod[];
+}
+
+export interface ReviewRequestedBy {
+  id?: number | string;
+  title?: string;
+  status?: string;
+  votes?: number;
+  createdAt?: string;
+  updatedAt?: string;
+  reviewUrl?: string;
+  name?: string;
+  url?: string;
+  userId?: number;
+  guest?: boolean;
+}
+
+export interface ReviewViewerState {
+  following?: boolean;
+  canFollow?: boolean;
+  canReport?: boolean;
+  hasReported?: boolean;
+  reports?: number;
+}
+
+export interface ReviewFormCriterion {
+  key: string;
+  label: string;
+  max?: number;
+}
+
+export interface ReviewFormFields {
+  title?: boolean;
+  body?: boolean;
+  pros?: boolean;
+  cons?: boolean;
+  location?: boolean;
+  proofUrl?: boolean;
+  media?: boolean;
+  coords?: boolean;
+}
+
+export interface ReviewForm {
+  criteria?: ReviewFormCriterion[];
+  fields?: ReviewFormFields;
+}
+
+export interface ReviewEditorial {
+  score?: number;
+  max?: number;
+  type?: string;
+  ratingType?: string;
+  hasReview?: boolean;
+  summary?: string;
+  verdict?: string;
+  breakdown?: ReviewEditorialBreakdownItem[];
+  prosCons?: ReviewProsCons;
+  links?: ReviewLinkItem[];
 }
 
 export interface ReviewTargetPost {
@@ -111,14 +221,23 @@ export interface Review {
   location?: string;
   latitude?: number | null;
   longitude?: number | null;
+  proof_url?: string | null;
   verified_purchase?: boolean;
   source?: string;
   source_id?: string | null;
   trust_level?: string | null;
   permalink?: string;
   criteria?: ReviewCriterion[];
-  criteria_scores?: Record<string, { label?: string; score: number; weight?: number }>;
+  criteria_scores?: Record<string, { label?: string; score: number; weight?: number; max?: number }>;
   targetPost?: ReviewTargetPost;
+  editorial?: ReviewEditorial;
+  atAGlance?: ReviewAtAGlanceItem[];
+  faq?: ReviewFaqItem[];
+  community?: ReviewCommunityScore;
+  authorVerification?: ReviewAuthorVerification;
+  requestedBy?: ReviewRequestedBy | null;
+  viewerState?: ReviewViewerState;
+  reviewForm?: ReviewForm;
 }
 
 export interface EditorialReviewItem {
@@ -136,6 +255,15 @@ export interface EditorialReviewItem {
   categories?: string[];
   aggregate?: ReviewAggregate;
   rating?: number;
+  editorialScore?: number;
+  editorialMax?: number;
+  editorialSummary?: string;
+  editorialBreakdown?: ReviewEditorialBreakdownItem[];
+  atAGlance?: ReviewAtAGlanceItem[];
+  communityScore?: ReviewCommunityScore;
+  authorVerification?: ReviewAuthorVerification;
+  requestedBy?: ReviewRequestedBy | null;
+  viewerState?: ReviewViewerState;
 }
 
 export interface CommunityReviewItem extends Review {
@@ -148,6 +276,9 @@ export interface ReviewAggregate {
   count?: number;
   average?: number;
   sum?: number;
+  max?: number;
+  rating_sum?: number;
+  normalized?: number;
   [key: string]: unknown;
 }
 
@@ -162,6 +293,19 @@ export interface ReviewSummary {
   post_id: number;
   aggregate: ReviewAggregate;
   display: ReviewDisplay;
+  editorial?: ReviewEditorial;
+  atAGlance?: ReviewAtAGlanceItem[];
+  faq?: ReviewFaqItem[];
+  reviewLinks?: ReviewLinkItem[];
+  links?: ReviewLinkItem[];
+  authorVerification?: ReviewAuthorVerification;
+  communityScore?: ReviewCommunityScore;
+  [key: string]: unknown;
+}
+
+export interface ReviewDraftCriterion {
+  key: string;
+  score: number;
 }
 
 export interface ReviewDraft {
@@ -173,6 +317,29 @@ export interface ReviewDraft {
   mediaIds?: number[];
   pros?: string[];
   cons?: string[];
+  criteria?: ReviewDraftCriterion[];
+  location?: string;
+  proofUrl?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+}
+
+export interface ReviewReportPayload {
+  targetType: 'post' | 'review' | 'request';
+  targetId: number;
+  reason: 'spam' | 'inaccurate' | 'harassment' | 'impersonation' | 'other';
+  detail?: string;
+}
+
+export interface ReviewReportRecord {
+  id?: number | string;
+  targetType?: string;
+  targetId?: number;
+  reason?: string;
+  detail?: string;
+  status?: string;
+  createdAt?: string;
+  [key: string]: unknown;
 }
 
 export interface ReviewRequest {

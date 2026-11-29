@@ -9,7 +9,12 @@ export interface GistwheelFeedLinkMeta {
   image?: string;
   thumbnail?: string;
   url?: string;
-  post_id?: number | null;
+  /** Raw upstream reference. It is NOT trusted as a WordPress post ID. */
+  post_id?: number | string | null;
+  /** Explicit WordPress post ID when the upstream provides one. */
+  wp_post_id?: number | string | null;
+  /** WordPress post slug when the upstream provides one. */
+  slug?: string;
 }
 
 export interface GistwheelFeedAuthor {
@@ -25,6 +30,8 @@ export interface GistwheelFeedItem {
   source?: string;
   /** Item flavor, e.g. `article`, `discussion`, `topic`. */
   kind?: string;
+  /** Optional upstream slug; validated against WP REST before native routing. */
+  slug?: string;
   content?: string;
   content_html?: string;
   link_url?: string;

@@ -1,17 +1,40 @@
 import { useMemo } from 'react';
-import { useWindowDimensions } from 'react-native';
+import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import RenderHtml from 'react-native-render-html';
-import { openExternalUrl } from '@/lib/browser';
-import { sanitizeArticleHtml } from '@/lib/html';
-import { useAppTheme } from '@/theme';
+import { Button } from '@/components/ui';
+import { openExternalUrl, safeWebUrl } from '@/lib/browser';
+import { sanitizeArticleHtml, stripHtml } from '@/lib/html';
+import { radius, spacing, useAppTheme } from '@/theme';
 
-/** Renders sanitized WordPress article HTML with native views (no WebView). */
-export function ArticleHtml({ html }: { html: string }) {
+export interface ArticleHtmlProps {
+  html: string;
+  /** Password/paywalled content: show a locked state instead of a partial body. */
+  protected?: boolean;
+  /** Website handoff used by the locked and empty states. */
+  fallbackUrl?: string;
+}
+
+/** Renders sanitized article HTML with native views (no WebView). */
+export function ArticleHtml({ html, protected: isProtected = false, fallbackUrl }: ArticleHtmlProps) {
   const { width } = useWindowDimensions();
   const theme = useAppTheme();
+  const styles = makeStyles(theme);
   const contentWidth = Math.max(240, width - 64);
 
-  const source = useMemo(() => ({ html: sanitizeArticleHtml(html) }), [html]);
+  const sanitized = useMemo(() => sanitizeArticleHtml(html), [html]);
+  const hasContent = useMemo(() => {
+    if (!sanitized.trim()) return false;
+    if (stripHtml(sanitized).trim()) return true;
+    // Image/tables/embeds have no plain text but are still renderable.
+    return /<(?:img|figure|table|ul|ol|blockquote|h[1-6]|pre|a)\b/i.test(sanitized);
+  }, [sanitized]);
+  const safeFallbackUrl = useMemo(
+    () => (fallbackUrl ? safeWebUrl(fallbackUrl) : undefined),
+    [fallbackUrl],
+  );
+  const locked = isProtected || !hasContent;
+
   const baseStyle = useMemo(
     () => ({
       color: theme.text,
@@ -68,13 +91,52 @@ export function ArticleHtml({ html }: { html: string }) {
     [],
   );
 
+  if (locked) {
+    return (
+      <View style={styles.locked}>
+        <Ionicons name="lock-closed-outline" size={30} color={theme.primary} />
+        <Text style={styles.lockedTitle}>This article is locked</Text>
+        <Text style={styles.lockedBody}>
+          {isProtected
+            ? 'The full article is available on the website.'
+            : 'This article has no readable content in the app. You can view it on the website.'}
+        </Text>
+        <Button
+          title="Open on website"
+          onPress={() => {
+            if (safeFallbackUrl) void openExternalUrl(safeFallbackUrl);
+          }}
+          disabled={!safeFallbackUrl}
+        />
+      </View>
+    );
+  }
+
   return (
     <RenderHtml
       contentWidth={contentWidth}
-      source={source}
+      source={{ html: sanitized }}
       baseStyle={baseStyle}
       tagsStyles={tagsStyles}
       renderersProps={renderersProps}
     />
   );
+}
+
+function makeStyles(theme: ReturnType<typeof useAppTheme>) {
+  return StyleSheet.create({
+    locked: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: spacing.xl,
+      paddingHorizontal: spacing.md,
+      gap: spacing.sm,
+      backgroundColor: theme.surface,
+      borderWidth: 1,
+      borderColor: theme.border,
+      borderRadius: radius.lg,
+    },
+    lockedTitle: { color: theme.text, fontSize: 17, fontWeight: '800', textAlign: 'center' },
+    lockedBody: { color: theme.textMuted, fontSize: 14, lineHeight: 20, textAlign: 'center' },
+  });
 }

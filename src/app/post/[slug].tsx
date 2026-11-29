@@ -2,12 +2,20 @@ import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { AppHeader } from '@/components/AppHeader';
 import { ArticleHtml } from '@/components/ArticleHtml';
 import { ReviewCard } from '@/components/ReviewCard';
+import {
+  AtAGlanceCard,
+  AuthorVerificationCard,
+  FaqCard,
+  ReviewLinksCard,
+  ReviewScoreSummary,
+  scoreMax,
+} from '@/components/ReviewParity';
 import { Button, Card, ErrorState, LoadingState, Rating } from '@/components/ui';
 import { QUERY_KEYS } from '@/config';
 import { useAuth } from '@/context/AuthContext';
@@ -78,8 +86,12 @@ export default function PostScreen() {
     media?.source_url ??
     post.yoast_head_json?.og_image?.[0]?.url;
   const readMinutes = Math.max(1, Math.ceil(stripHtml(post.content.rendered).length / 1000));
-  const average = Number(summary.data?.display?.rating ?? summary.data?.aggregate?.average ?? 0);
-  const count = Number(summary.data?.aggregate?.count ?? 0);
+  const summaryData = summary.data;
+  const aggregateMax = scoreMax(summaryData?.aggregate?.max ?? summaryData?.display?.max, 5);
+  const average = Number(summaryData?.display?.rating ?? summaryData?.aggregate?.average ?? 0);
+  const count = Number(summaryData?.aggregate?.count ?? 0);
+  const summaryEditorial = summaryData?.editorial;
+  const summaryCommunity = summaryData?.communityScore ?? (count > 0 ? { score: average, max: aggregateMax, count } : undefined);
   const handleBookmark = async () => {
     const ids = await toggleBookmark(post.id);
     setBookmarked(ids.includes(post.id));
@@ -148,16 +160,19 @@ export default function PostScreen() {
           </View>
           <View style={styles.divider} />
           <View style={styles.articleBody}>
-            <ArticleHtml html={post.content.rendered} />
+            <ArticleHtml
+              html={post.content.rendered}
+              {...({ protected: post.content?.protected, fallbackUrl: post.link } as any)}
+            />
           </View>
         </View>
 
         <Card style={styles.ratingCard}>
-          <Text style={styles.sectionTitle}>Community rating</Text>
-          {count > 0 ? (
+          <Text style={styles.sectionTitle}>Review summary</Text>
+          {count > 0 || average > 0 ? (
             <View style={styles.ratingRow}>
-              <Rating value={average} size={20} />
-              <Text style={styles.ratingValue}>{average.toFixed(1)}</Text>
+              <Rating value={(average / aggregateMax) * 5} size={20} />
+              <Text style={styles.ratingValue}>{average.toFixed(1)}/{aggregateMax}</Text>
               <Text style={styles.ratingCount}>{count} review{count === 1 ? '' : 's'}</Text>
             </View>
           ) : (
@@ -168,6 +183,18 @@ export default function PostScreen() {
             onPress={() => (user ? reviewNow() : router.push(`/login?next=/review/new%3FpostId%3D${post.id}`))}
           />
         </Card>
+
+        <ReviewScoreSummary
+          editorial={summaryEditorial}
+          community={summaryCommunity}
+          aggregateMax={aggregateMax}
+          aggregateAverage={average}
+          aggregateCount={count}
+        />
+        <AtAGlanceCard items={summaryData?.atAGlance as any} />
+        <ReviewLinksCard links={(summaryData?.reviewLinks ?? summaryData?.links) as any} />
+        <FaqCard items={summaryData?.faq as any} />
+        <AuthorVerificationCard verification={summaryData?.authorVerification as any} />
 
         {reviews.data?.reviews?.length ? (
           <View style={styles.reviewsBlock}>

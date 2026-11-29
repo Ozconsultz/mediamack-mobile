@@ -2,7 +2,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FlashList } from '@shopify/flash-list';
 import { Image } from 'expo-image';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { AppHeader } from '@/components/AppHeader';
@@ -11,7 +11,7 @@ import { GistwheelArticleCard } from '@/components/GistwheelArticleCard';
 import { Button, EmptyState, ErrorState, LoadingState } from '@/components/ui';
 import { QUERY_KEYS } from '@/config';
 import { openExternalUrl, safeWebUrl } from '@/lib/browser';
-import { getGistwheelArticles } from '@/lib/gistwheelArticles';
+import { getGistwheelArticles, resolveGistwheelArticleRoute } from '@/lib/gistwheelArticles';
 import {
   GISTWHEEL_SITE_URL,
   getGistwheelFeed,
@@ -92,7 +92,7 @@ export default function GistwheelScreen() {
                 <Ionicons name="arrow-forward" size={17} color={theme.primary} />
               ) : null}
             </View>
-            {articles.isPending ? <LoadingState label="Loading articles…" /> : null}
+            {articles.isPending ? <LoadingState label="Loading articlesâ€¦" /> : null}
             {articles.isError ? (
               <ErrorState
                 message="Articles could not be loaded right now."
@@ -118,7 +118,7 @@ export default function GistwheelScreen() {
               </View>
             </View>
 
-            {feed.isPending ? <LoadingState label="Loading Gistwheel discussions…" /> : null}
+            {feed.isPending ? <LoadingState label="Loading Gistwheel discussionsâ€¦" /> : null}
             {feed.isError ? (
               <ErrorState
                 message={feed.error instanceof Error ? feed.error.message : 'Could not load the community feed.'}
@@ -137,7 +137,7 @@ export default function GistwheelScreen() {
           feed.hasNextPage ? (
             <View style={styles.footer}>
               <Button
-                title={feed.isFetchingNextPage ? 'Loading…' : 'Load more discussions'}
+                title={feed.isFetchingNextPage ? 'Loadingâ€¦' : 'Load more discussions'}
                 variant="secondary"
                 loading={feed.isFetchingNextPage}
                 onPress={() => feed.fetchNextPage()}
@@ -165,7 +165,36 @@ function FeedCard({ item }: { item: GistwheelFeedItem }) {
   const imageUrl = resolveImage(meta.image) ?? resolveImage(meta.thumbnail);
   const url = meta.url || item.link_url;
   const safeUrl = url ? safeWebUrl(url) : undefined;
-  const articleId = nativeArticleId(item);
+
+  // Raw link_meta.post_id values are often community IDs, not WP post IDs.
+  // Resolve (and cache) against WP REST before offering the native reader.
+  const routeQuery = useQuery({
+    queryKey: [
+      'gistwheel-article-route',
+      item.id,
+      meta.post_id ?? null,
+      meta.wp_post_id ?? null,
+      meta.slug ?? null,
+      meta.url ?? null,
+      item.link_url ?? null,
+    ],
+    queryFn: ({ signal }) =>
+      resolveGistwheelArticleRoute(
+        {
+          postId: meta.post_id,
+          wpPostId: meta.wp_post_id,
+          slug: meta.slug ?? item.slug,
+          url: meta.url,
+          linkUrl: item.link_url,
+        },
+        signal,
+      ),
+    enabled: Boolean(meta.post_id || meta.wp_post_id || meta.slug || meta.url || item.link_url),
+    staleTime: 60 * 60 * 1000,
+    retry: false,
+  });
+  const articleId = routeQuery.data?.id;
+
   const pinned = Boolean(item.is_pinned || item.is_announcement);
   const typeLabel = item.type
     ? item.type.charAt(0).toUpperCase() + item.type.slice(1)
@@ -184,82 +213,84 @@ function FeedCard({ item }: { item: GistwheelFeedItem }) {
   };
 
   return (
-    <Pressable
-      onPress={open}
-      disabled={!articleId && !safeUrl}
-      style={({ pressed }) => [styles.card, pressed ? { opacity: 0.92 } : null]}
-      android_ripple={{ color: theme.surfaceAlt }}
-      accessibilityRole="button"
-    >
-      <View style={styles.cardTop}>
-        <Avatar name={authorName} uri={item.author?.avatar_url} size={36} />
-        <View style={styles.authorBlock}>
-          <Text style={styles.author} numberOfLines={1}>
-            {authorName}
-          </Text>
-          <Text style={styles.time} numberOfLines={1}>
-            {relativeTime(item.created_at_gmt || item.created_at)} · {typeLabel}
-          </Text>
-        </View>
-        {pinned ? <Ionicons name="pin" size={15} color={theme.primary} /> : null}
-      </View>
-
-      {body ? (
-        <Text style={styles.body} numberOfLines={3}>
-          {body}
-        </Text>
-      ) : null}
-
-      <View style={styles.linkCard}>
-        {imageUrl ? (
-          <Image source={imageUrl} style={styles.linkImage} contentFit="cover" transition={180} />
-        ) : null}
-        <View style={styles.linkBody}>
-          <Text style={styles.linkTitle} numberOfLines={2}>
-            {title}
-          </Text>
-          {description ? (
-            <Text style={styles.description} numberOfLines={2}>
-              {description}
+    <View style={styles.cardWrap}>
+      <Pressable
+        onPress={open}
+        disabled={!articleId && !safeUrl}
+        style={({ pressed }) => [styles.card, pressed ? { opacity: 0.92 } : null]}
+        android_ripple={{ color: theme.surfaceAlt }}
+        accessibilityRole="button"
+      >
+        <View style={styles.cardTop}>
+          <Avatar name={authorName} uri={item.author?.avatar_url} size={36} />
+          <View style={styles.authorBlock}>
+            <Text style={styles.author} numberOfLines={1}>
+              {authorName}
             </Text>
+            <Text style={styles.time} numberOfLines={1}>
+              {relativeTime(item.created_at_gmt || item.created_at)} Â· {typeLabel}
+            </Text>
+          </View>
+          {pinned ? <Ionicons name="pin" size={15} color={theme.primary} /> : null}
+        </View>
+
+        {body ? (
+          <Text style={styles.body} numberOfLines={3}>
+            {body}
+          </Text>
+        ) : null}
+
+        <View style={styles.linkCard}>
+          {imageUrl ? (
+            <Image source={imageUrl} style={styles.linkImage} contentFit="cover" transition={180} />
           ) : null}
-          <View style={styles.linkFooter}>
-            <Text style={styles.linkAction}>{actionLabel}</Text>
-            <Ionicons name="arrow-forward" size={15} color={theme.community} />
+          <View style={styles.linkBody}>
+            <Text style={styles.linkTitle} numberOfLines={2}>
+              {title}
+            </Text>
+            {description ? (
+              <Text style={styles.description} numberOfLines={2}>
+                {description}
+              </Text>
+            ) : null}
+            <View style={styles.linkFooter}>
+              <Text style={styles.linkAction}>{actionLabel}</Text>
+              <Ionicons name="arrow-forward" size={15} color={theme.community} />
+            </View>
           </View>
         </View>
-      </View>
 
-      <View style={styles.stats}>
-        <View style={styles.stat}>
-          <Ionicons name="heart-outline" size={16} color={theme.textMuted} />
-          <Text style={styles.statText}>{formatCount(item.reaction_count)}</Text>
+        <View style={styles.stats}>
+          <View style={styles.stat}>
+            <Ionicons name="heart-outline" size={16} color={theme.textMuted} />
+            <Text style={styles.statText}>{formatCount(item.reaction_count)}</Text>
+          </View>
+          <View style={styles.stat}>
+            <Ionicons name="chatbubble-outline" size={16} color={theme.textMuted} />
+            <Text style={styles.statText}>{formatCount(item.comment_count)}</Text>
+          </View>
+          <View style={styles.stat}>
+            <Ionicons name="share-outline" size={16} color={theme.textMuted} />
+            <Text style={styles.statText}>{formatCount(item.share_count)}</Text>
+          </View>
+          <View style={styles.spaceType}>
+            <Text style={styles.spaceTypeText}>{item.space_type || 'Open'}</Text>
+          </View>
         </View>
-        <View style={styles.stat}>
-          <Ionicons name="chatbubble-outline" size={16} color={theme.textMuted} />
-          <Text style={styles.statText}>{formatCount(item.comment_count)}</Text>
-        </View>
-        <View style={styles.stat}>
-          <Ionicons name="share-outline" size={16} color={theme.textMuted} />
-          <Text style={styles.statText}>{formatCount(item.share_count)}</Text>
-        </View>
-        <View style={styles.spaceType}>
-          <Text style={styles.spaceTypeText}>{item.space_type || 'Open'}</Text>
-        </View>
-      </View>
-    </Pressable>
+      </Pressable>
+      {safeUrl ? (
+        <Pressable
+          onPress={() => void openExternalUrl(safeUrl)}
+          style={styles.externalRow}
+          accessibilityRole="link"
+          accessibilityLabel={`Open ${title} on the website`}
+        >
+          <Ionicons name="open-outline" size={14} color={theme.primary} />
+          <Text style={styles.externalText}>Open on website</Text>
+        </Pressable>
+      ) : null}
+    </View>
   );
-}
-
-/** Only WordPress-sourced articles may open the native article screen. */
-function nativeArticleId(item: GistwheelFeedItem): number | undefined {
-  const source = (item.source ?? '').toLowerCase();
-  const kind = (item.kind ?? '').toLowerCase();
-  if (source !== 'wordpress' && kind !== 'article') return undefined;
-
-  const raw = item.link_meta?.post_id;
-  const id = Number(raw);
-  return Number.isFinite(id) && id > 0 ? id : undefined;
 }
 
 function resolveImage(value?: string): string | undefined {
@@ -324,13 +355,13 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
     sectionEyebrow: { color: theme.primary, fontSize: 10, fontWeight: '900', letterSpacing: 1.1 },
     sectionTitle: { color: theme.text, fontSize: 17, fontWeight: '800', marginTop: 2 },
     articleRow: { paddingRight: spacing.md, paddingBottom: spacing.xs },
+    cardWrap: { marginBottom: spacing.md },
     card: {
       backgroundColor: theme.surface,
       borderWidth: 1,
       borderColor: theme.border,
       borderRadius: radius.lg,
       padding: spacing.md,
-      marginBottom: spacing.md,
       shadowColor: '#000000',
       shadowOpacity: 0.05,
       shadowRadius: 10,
@@ -361,6 +392,14 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
       marginTop: spacing.sm,
     },
     linkAction: { color: theme.community, fontSize: 12, fontWeight: '800' },
+    externalRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: spacing.md,
+      paddingTop: spacing.xs,
+    },
+    externalText: { color: theme.primary, fontSize: 12, fontWeight: '700' },
     stats: {
       flexDirection: 'row',
       alignItems: 'center',

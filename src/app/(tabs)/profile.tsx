@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { AppHeader } from '@/components/AppHeader';
 import { Avatar } from '@/components/Avatar';
@@ -89,7 +89,7 @@ export default function ProfileScreen() {
           <Row icon="globe-outline" label="Open website" onPress={() => router.push('/(tabs)/site')} />
         </Card>
 
-        <Text style={styles.version}>Mediamack for Android · v{APP_VERSION}</Text>
+        <Text style={styles.version}>Mediamack for Android Â· v{APP_VERSION}</Text>
       </ScrollView>
     </SafeAreaView>
   );

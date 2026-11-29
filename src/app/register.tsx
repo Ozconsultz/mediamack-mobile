@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Alert, Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Pressable } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { Button, Card } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
@@ -41,7 +41,7 @@ export default function RegisterScreen() {
   if (detecting) {
     return (
       <SafeAreaView style={styles.safe}>
-        <Text style={styles.centered}>Checking site features…</Text>
+        <Text style={styles.centered}>Checking site featuresâ€¦</Text>
       </SafeAreaView>
     );
   }

@@ -41,4 +41,6 @@ export const QUERY_KEYS = {
   bookmarks: 'bookmarks',
   gistwheelFeed: 'gistwheel-feed',
   gistwheelArticles: 'gistwheel-articles',
+  reviewForm: 'review-form',
+  viewerState: 'review-viewer-state',
 } as const;

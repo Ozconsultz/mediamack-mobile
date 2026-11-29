@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FlashList } from '@shopify/flash-list';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { AdSlot } from '@/components/AdSlot';
@@ -128,7 +128,7 @@ export default function HomeScreen() {
               ))}
             </ScrollView>
 
-            {posts.isPending ? <LoadingState label="Loading the latest reviews…" /> : null}
+            {posts.isPending ? <LoadingState label="Loading the latest reviewsâ€¦" /> : null}
             {posts.isError ? (
               <ErrorState
                 message={posts.error instanceof Error ? posts.error.message : 'Could not load posts.'}
@@ -144,7 +144,7 @@ export default function HomeScreen() {
           posts.hasNextPage ? (
             <View style={styles.footer}>
               <Button
-                title={posts.isFetchingNextPage ? 'Loading…' : 'Load more reviews'}
+                title={posts.isFetchingNextPage ? 'Loadingâ€¦' : 'Load more reviews'}
                 variant="secondary"
                 loading={posts.isFetchingNextPage}
                 onPress={() => posts.fetchNextPage()}

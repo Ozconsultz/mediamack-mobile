@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FlashList } from '@shopify/flash-list';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Pressable } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
@@ -73,12 +73,12 @@ export default function SearchScreen() {
                 <Ionicons name="search" size={20} color="#FFFFFF" />
               </Pressable>
             </View>
-            {term.length > 0 && results.isPending ? <LoadingState label="Searching…" /> : null}
+            {term.length > 0 && results.isPending ? <LoadingState label="Searchingâ€¦" /> : null}
             {results.isError ? (
               <ErrorState message="Search is unavailable right now." onRetry={() => results.refetch()} />
             ) : null}
             {results.isSuccess && items.length === 0 ? (
-              <EmptyState title="No matches" message={`Nothing found for “${term}”.`} />
+              <EmptyState title="No matches" message={`Nothing found for â€œ${term}â€.`} />
             ) : null}
           </View>
         }
