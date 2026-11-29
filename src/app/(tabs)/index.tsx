@@ -39,8 +39,8 @@ export default function HomeScreen() {
   const [schema, setSchema] = useState<string | undefined>();
 
   const schemaCategories = useMemo(
-    () => capabilities.config?.schemaCards ?? capabilities.config?.schemaCategories ?? [],
-    [capabilities.config?.schemaCards, capabilities.config?.schemaCategories],
+    () => capabilities.config?.schemaCategories ?? capabilities.config?.schemaCards ?? [],
+    [capabilities.config?.schemaCategories, capabilities.config?.schemaCards],
   );
 
   const reviewsCategoryId = useMemo(() => {

@@ -76,7 +76,7 @@ export interface ResolveCommunityTopicInput {
 }
 
 interface BridgeRequestOptions {
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'DELETE';
   query?: Record<string, string | number | boolean | undefined | null>;
   body?: unknown;
   signal?: AbortSignal;
@@ -269,6 +269,36 @@ export async function getCommunitySpaces({
   return normalizeCollection(payload, ['items', 'spaces', 'results'], normalizeCommunitySpace);
 }
 
+/**
+ * Spaces the signed-in viewer can post in. The upstream composer picker only
+ * returns spaces where the member actually has create-post permission.
+ */
+export async function getComposerSpaces({
+  search,
+  page,
+  perPage = 100,
+  signal,
+}: {
+  search?: string;
+  page?: number;
+  perPage?: number;
+  signal?: AbortSignal;
+} = {}): Promise<CommunityCollection<CommunitySpace>> {
+  const payload = await bridgeRequest<unknown>('/spaces/composer', {
+    query: { search, page, per_page: perPage },
+    signal,
+  });
+  return normalizeCollection(payload, ['items', 'spaces', 'results'], (value) => {
+    const space = normalizeCommunitySpace(value);
+    if (!space) return undefined;
+    const source = record(value);
+    return {
+      ...space,
+      postableByMe: source.postableByMe !== false && source.postable_by_me !== false,
+    };
+  });
+}
+
 export async function getSpaceTopics(
   slug: string,
   {
@@ -388,11 +418,13 @@ export async function replyToCommunityTopic(
   topicId: number,
   input: { content: string; parentId?: number; isAnonymous?: boolean; isPrivate?: boolean },
 ): Promise<CommunityReply | undefined> {
+  // Jetonomy requires parent_id >= 1 when present; omit it for top-level replies.
+  const parentId = id(input.parentId);
   const payload = await bridgeRequest<unknown>(`/topics/${topicId}/reply`, {
     method: 'POST',
     body: {
       content: input.content,
-      parent_id: input.parentId,
+      ...(parentId && parentId > 0 ? { parent_id: parentId } : {}),
       is_anonymous: input.isAnonymous,
       is_private: input.isPrivate,
     },
@@ -403,8 +435,46 @@ export async function replyToCommunityTopic(
   return { ...topic, topicId, parentId: input.parentId };
 }
 
-export async function voteCommunityTopic(topicId: number, value: 1 | -1): Promise<void> {
-  await bridgeRequest(`/topics/${topicId}/vote`, { method: 'POST', body: { value } });
+export interface TopicVoteState {
+  viewerVote?: number | null;
+  score?: number;
+}
+
+function normalizeVoteState(payload: unknown, fallback: -1 | 0 | 1): TopicVoteState {
+  const root = record(payload);
+  const state = record(root.viewerState ?? root.viewer_state);
+  const viewerSource = first(root, ['viewerVote', 'viewer_vote', 'userVote', 'user_vote']);
+  const nestedSource = first(state, ['viewerVote', 'viewer_vote', 'userVote', 'user_vote', 'myVote', 'my_vote']);
+  const rawVote = viewerSource ?? nestedSource ?? fallback;
+  const score = id(first(root, ['score', 'vote_score', 'votes']));
+  return {
+    viewerVote: typeof rawVote === 'number' ? rawVote : id(rawVote) ?? fallback,
+    score,
+  };
+}
+
+export async function voteCommunityTopic(
+  topicId: number,
+  value: 1 | -1,
+): Promise<TopicVoteState> {
+  const payload = await bridgeRequest<unknown>(`/topics/${topicId}/vote`, {
+    method: 'POST',
+    body: { value },
+  });
+  return normalizeVoteState(payload, value);
+}
+
+export async function unvoteCommunityTopic(topicId: number): Promise<TopicVoteState> {
+  const payload = await bridgeRequest<unknown>(`/topics/${topicId}/vote`, { method: 'DELETE' });
+  return normalizeVoteState(payload, 0);
+}
+
+/** The viewer's current vote: 1, -1 or 0. */
+export function topicViewerVote(topic: CommunityTopic): 0 | 1 | -1 {
+  const state = record(topic.viewerState);
+  const raw = first(state, ['viewerVote', 'viewer_vote', 'userVote', 'user_vote', 'myVote', 'my_vote']);
+  const parsed = typeof raw === 'number' ? raw : id(raw);
+  return parsed === 1 || parsed === -1 ? parsed : 0;
 }
 
 export async function joinCommunitySpace(spaceId: number, leave = false): Promise<void> {
@@ -416,7 +486,9 @@ export function topicReplyCount(topic: CommunityTopic): number {
 }
 
 export function topicVoteCount(topic: CommunityTopic): number {
-  return id(first(topic.counts ?? {}, ['votes', 'vote_count', 'score', 'upvotes'])) ?? 0;
+  const raw = first(topic.counts ?? {}, ['votes', 'vote_score', 'vote_count', 'votes_count', 'score', 'upvotes']);
+  const parsed = typeof raw === 'number' ? raw : Number(raw);
+  return Number.isFinite(parsed) ? Math.trunc(parsed) : 0;
 }
 
 export function topicUrls(topic: CommunityTopic): { website?: string } {

@@ -134,7 +134,7 @@ export function EmptyState({ title, message }: { title: string; message?: string
   );
 }
 
-export function LoadingState({ label = 'Loadingâ€¦' }: { label?: string }) {
+export function LoadingState({ label = 'Loading…' }: { label?: string }) {
   const theme = useAppTheme();
   const styles = makeStyles(theme);
   return (

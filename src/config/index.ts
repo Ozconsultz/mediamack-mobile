@@ -42,6 +42,7 @@ export const QUERY_KEYS = {
   gistwheelFeed: 'gistwheel-feed',
   gistwheelArticles: 'gistwheel-articles',
   gistwheelSpaces: 'gistwheel-spaces',
+  gistwheelComposerSpaces: 'gistwheel-composer-spaces',
   gistwheelSpaceTopics: 'gistwheel-space-topics',
   gistwheelTopic: 'gistwheel-topic',
   gistwheelTopicReplies: 'gistwheel-topic-replies',

@@ -42,7 +42,7 @@ export default function RegisterScreen() {
   if (detecting) {
     return (
       <SafeAreaView style={styles.safe}>
-        <Text style={styles.centered}>Checking site featuresâ€¦</Text>
+        <Text style={styles.centered}>Checking site features…</Text>
       </SafeAreaView>
     );
   }

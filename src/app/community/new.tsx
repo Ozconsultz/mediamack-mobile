@@ -4,12 +4,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AppHeader } from '@/components/AppHeader';
-import { Button, Card, Chip, LoadingState } from '@/components/ui';
+import { Button, Card, Chip, EmptyState, ErrorState, LoadingState } from '@/components/ui';
 import { QUERY_KEYS } from '@/config';
 import { useAuth } from '@/context/AuthContext';
 import {
   createCommunityTopic,
-  getCommunitySpaces,
+  getComposerSpaces,
 } from '@/lib/gistwheelCommunity';
 import { spacing, useAppTheme } from '@/theme';
 
@@ -24,22 +24,45 @@ export default function NewCommunityTopicScreen() {
   const [spaceSlug, setSpaceSlug] = useState(initialSpace);
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
+  const [tags, setTags] = useState('');
 
+  // Only spaces where the viewer has create-post permission are offered.
+  // BuddyNext cannot safely add an arbitrary member through REST, so the
+  // composer follows Jetonomy's own member-scoped space picker.
   const spaces = useQuery({
-    queryKey: [QUERY_KEYS.gistwheelSpaces, 'new-topic'],
-    queryFn: ({ signal }) => getCommunitySpaces({ perPage: 50, signal }),
-    staleTime: 10 * 60 * 1000,
+    queryKey: [QUERY_KEYS.gistwheelComposerSpaces, user?.id ?? 0],
+    queryFn: ({ signal }) => getComposerSpaces({ perPage: 100, signal }),
+    enabled: Boolean(user),
+    staleTime: 5 * 60 * 1000,
   });
+
+  const items = spaces.data?.items ?? [];
+  const selectedSpace = items.find((space) => space.slug === spaceSlug);
+  const parsedTags = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          tags
+            .split(',')
+            .map((tag) => tag.trim())
+            .filter(Boolean),
+        ),
+      ).slice(0, 8),
+    [tags],
+  );
 
   const mutation = useMutation({
     mutationFn: () =>
       createCommunityTopic({
-        spaceSlug: spaceSlug || undefined,
+        spaceSlug: selectedSpace?.slug,
+        spaceId: selectedSpace?.id,
         title: title.trim() || undefined,
         content: content.trim(),
+        tags: parsedTags,
       }),
     onSuccess: async (topic) => {
       await queryClient.invalidateQueries({ queryKey: [QUERY_KEYS.gistwheelSpaceTopics] });
+      await queryClient.invalidateQueries({ queryKey: [QUERY_KEYS.gistwheelComposerSpaces] });
       if (!topic?.id) {
         Alert.alert('Topic posted', 'Open the Gistwheel tab to find your new topic.');
         router.back();
@@ -53,6 +76,13 @@ export default function NewCommunityTopicScreen() {
   });
 
   const submit = () => {
+    if (!selectedSpace) {
+      Alert.alert(
+        'Choose a space',
+        'Select a community space where you can post, or join one first.',
+      );
+      return;
+    }
     if (!content.trim()) {
       Alert.alert('Details required', 'Write the topic content before posting.');
       return;
@@ -66,7 +96,7 @@ export default function NewCommunityTopicScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <AppHeader title="Start a topic" subtitle="Post natively to a Gistwheel space" showBack />
+        <AppHeader title="Start a topic" subtitle="Post natively to a community space" showBack />
 
         {!user ? (
           <Card style={styles.notice}>
@@ -79,18 +109,35 @@ export default function NewCommunityTopicScreen() {
         ) : null}
 
         <Text style={styles.label}>Choose a space</Text>
-        {spaces.isPending ? <LoadingState label="Loading spaces…" /> : null}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.spaceRow}>
-          <Chip label="Default" active={!spaceSlug} onPress={() => setSpaceSlug('')} />
-          {(spaces.data?.items ?? []).map((space) => (
-            <Chip
-              key={space.id}
-              label={space.name}
-              active={spaceSlug === space.slug}
-              onPress={() => setSpaceSlug(space.slug)}
-            />
-          ))}
-        </ScrollView>
+        {spaces.isPending ? <LoadingState label="Loading spaces you can post in…" /> : null}
+        {spaces.isError ? (
+          <ErrorState
+            message={
+              spaces.error instanceof Error
+                ? spaces.error.message
+                : 'Could not load the spaces you can post in.'
+            }
+            onRetry={() => spaces.refetch()}
+          />
+        ) : null}
+        {spaces.isSuccess && items.length === 0 ? (
+          <EmptyState
+            title="No postable spaces yet"
+            message="Join a community space first, then come back to start a topic."
+          />
+        ) : null}
+        {items.length > 0 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.spaceRow}>
+            {items.map((space) => (
+              <Chip
+                key={space.id}
+                label={space.name}
+                active={selectedSpace?.id === space.id}
+                onPress={() => setSpaceSlug(space.slug)}
+              />
+            ))}
+          </ScrollView>
+        ) : null}
 
         <Text style={styles.label}>Title (optional)</Text>
         <TextInput
@@ -98,7 +145,16 @@ export default function NewCommunityTopicScreen() {
           onChangeText={setTitle}
           placeholder="What should this topic be about?"
           placeholderTextColor={theme.textMuted}
-          style={styles.input}
+          style={styles.shortInput}
+        />
+
+        <Text style={styles.label}>Tags (optional)</Text>
+        <TextInput
+          value={tags}
+          onChangeText={setTags}
+          placeholder="Separate tags with commas"
+          placeholderTextColor={theme.textMuted}
+          style={styles.shortInput}
         />
 
         <Text style={styles.label}>Topic</Text>
@@ -115,7 +171,7 @@ export default function NewCommunityTopicScreen() {
         <Button
           title={mutation.isPending ? 'Posting…' : 'Post topic'}
           loading={mutation.isPending}
-          disabled={!user || mutation.isPending || !content.trim()}
+          disabled={!user || !selectedSpace || mutation.isPending || !content.trim()}
           onPress={submit}
         />
       </ScrollView>
@@ -139,6 +195,17 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
       padding: spacing.md,
       fontSize: 14,
       minHeight: 140,
+    },
+    shortInput: {
+      backgroundColor: theme.surface,
+      borderWidth: 1,
+      borderColor: theme.border,
+      borderRadius: 12,
+      color: theme.text,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      fontSize: 14,
+      minHeight: 46,
     },
     spaceRow: { flexGrow: 0, marginBottom: spacing.xs },
   });

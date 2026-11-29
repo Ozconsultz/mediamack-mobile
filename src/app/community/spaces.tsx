@@ -42,7 +42,7 @@ export default function CommunitySpacesScreen() {
         ListHeaderComponent={
           <View>
             <AppHeader
-              title="BuddyNext spaces"
+              title="Community spaces"
               subtitle="Communities you can browse and join"
               showBack
             />
@@ -50,7 +50,7 @@ export default function CommunitySpacesScreen() {
               <Text style={styles.heroEyebrow}>COMMUNITIES</Text>
               <Text style={styles.heroTitle}>Find your people.</Text>
               <Text style={styles.heroBody}>
-                Open a space to read its Jetonomy topics, join the conversation, or start a new topic.
+                Open a space to read its topics, join the conversation, or start a new topic.
               </Text>
             </View>
             <View style={styles.primaryAction}>
@@ -66,7 +66,7 @@ export default function CommunitySpacesScreen() {
             {spaces.isSuccess && items.length === 0 ? (
               <EmptyState
                 title="No spaces yet"
-                message="BuddyNext spaces will appear here once the site has created them."
+                message="Community spaces will appear here once the site has created them."
               />
             ) : null}
           </View>

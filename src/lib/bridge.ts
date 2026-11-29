@@ -47,6 +47,7 @@ interface Collection<T> {
   nextCursor?: string;
   hasMore?: boolean;
   page?: number;
+  total?: number;
   totalPages?: number;
   source?: string;
   threadId?: number;
@@ -56,6 +57,8 @@ export interface BridgeThreadPage {
   threads: BridgeThread[];
   nextCursor?: string;
   hasMore: boolean;
+  page?: number;
+  total?: number;
 }
 
 export interface BridgeMessagePage {
@@ -230,12 +233,20 @@ export function friendlyBridgeError(
   }
 }
 
-export async function getBridgeThreads(signal?: AbortSignal): Promise<BridgeThreadPage> {
+export async function getBridgeThreads({
+  page = 1,
+  perPage = 30,
+  signal,
+}: {
+  page?: number;
+  perPage?: number;
+  signal?: AbortSignal;
+} = {}): Promise<BridgeThreadPage> {
   const payload = await requestData<Collection<BridgeThread>>({
     path: `${NS}/messages/threads`,
     baseUrl: GISTWHEEL_API_ROOT,
     authStrategy: 'bridge',
-    query: { tab: 'all', per_page: 30 },
+    query: { tab: 'all', per_page: perPage, page },
     auth: true,
     signal,
   });
@@ -243,19 +254,24 @@ export async function getBridgeThreads(signal?: AbortSignal): Promise<BridgeThre
     threads: payload.items ?? [],
     nextCursor: payload.nextCursor,
     hasMore: Boolean(payload.hasMore),
+    page: payload.page,
+    total: payload.total,
   };
 }
 
 export async function getBridgeThread(
   id: number,
-  before?: string,
-  signal?: AbortSignal,
+  {
+    before,
+    perPage = 30,
+    signal,
+  }: { before?: string | number; perPage?: number; signal?: AbortSignal } = {},
 ): Promise<BridgeMessagePage> {
   const payload = await requestData<Collection<BridgeMessage>>({
     path: `${NS}/messages/threads/${id}`,
     baseUrl: GISTWHEEL_API_ROOT,
     authStrategy: 'bridge',
-    query: { before, per_page: 30 },
+    query: { before, per_page: perPage },
     auth: true,
     signal,
   });

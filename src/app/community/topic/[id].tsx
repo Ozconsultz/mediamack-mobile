@@ -1,5 +1,13 @@
-import { useMemo, useState } from 'react';
-import { Alert, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useMemo, useRef, useState } from 'react';
+import {
+  Alert,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type TextInputInstance,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FlashList } from '@shopify/flash-list';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -17,12 +25,16 @@ import {
   getTopicReplies,
   replyToCommunityTopic,
   topicReplyCount,
+  topicViewerVote,
   topicVoteCount,
+  unvoteCommunityTopic,
   voteCommunityTopic,
   type CommunityReply,
   type CommunityTopic,
 } from '@/lib/gistwheelCommunity';
 import { spacing, useAppTheme } from '@/theme';
+
+type ReplyTarget = { id: number; name: string };
 
 export default function CommunityTopicScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -32,6 +44,8 @@ export default function CommunityTopicScreen() {
   const { user } = useAuth();
   const styles = makeStyles(theme);
   const [draft, setDraft] = useState('');
+  const [replyTarget, setReplyTarget] = useState<ReplyTarget | null>(null);
+  const composerRef = useRef<TextInputInstance>(null);
 
   const topicQuery = useQuery({
     queryKey: [QUERY_KEYS.gistwheelTopic, topicId],
@@ -55,15 +69,46 @@ export default function CommunityTopicScreen() {
   };
 
   const replyMutation = useMutation({
-    mutationFn: (content: string) => replyToCommunityTopic(topicId, { content }),
+    mutationFn: ({ content, parentId }: { content: string; parentId?: number }) =>
+      replyToCommunityTopic(topicId, { content, parentId }),
     onSuccess: async () => {
       setDraft('');
+      setReplyTarget(null);
       await invalidate();
     },
   });
 
+  const topicKey = [QUERY_KEYS.gistwheelTopic, topicId] as const;
   const voteMutation = useMutation({
-    mutationFn: (value: 1 | -1) => voteCommunityTopic(topicId, value),
+    mutationFn: (value: 1 | -1) => {
+      const current = topicViewerVote(topicQuery.data ?? { id: topicId });
+      // Upstream toggles off when the same value is recast; use the explicit
+      // DELETE contract so the app never guesses the upstream toggle behaviour.
+      return current === value
+        ? unvoteCommunityTopic(topicId)
+        : voteCommunityTopic(topicId, value);
+    },
+    onMutate: async (value) => {
+      await queryClient.cancelQueries({ queryKey: topicKey });
+      const previous = queryClient.getQueryData<CommunityTopic>(topicKey);
+      if (previous) {
+        const current = topicViewerVote(previous);
+        const votes = topicVoteCount(previous) + (current === value ? -value : value);
+        queryClient.setQueryData<CommunityTopic>(topicKey, {
+          ...previous,
+          counts: { ...(previous.counts ?? {}), votes },
+          viewerState: {
+            ...(previous.viewerState ?? {}),
+            viewerVote: current === value ? 0 : value,
+          },
+        });
+      }
+      return { previous };
+    },
+    onError: (error, _value, context) => {
+      if (context?.previous) queryClient.setQueryData(topicKey, context.previous);
+      Alert.alert('Vote failed', error instanceof Error ? error.message : 'Please try again.');
+    },
     onSuccess: invalidate,
   });
 
@@ -74,10 +119,19 @@ export default function CommunityTopicScreen() {
   const submitReply = () => {
     const content = draft.trim();
     if (!content) return;
-    replyMutation.mutate(content, {
-      onError: (error) =>
-        Alert.alert('Reply failed', error instanceof Error ? error.message : 'Please try again.'),
-    });
+    replyMutation.mutate(
+      { content, parentId: replyTarget?.id },
+      {
+        onError: (error) =>
+          Alert.alert('Reply failed', error instanceof Error ? error.message : 'Please try again.'),
+      },
+    );
+  };
+
+  const beginReply = (reply: CommunityReply) => {
+    const name = reply.author?.displayName ?? reply.author?.name ?? 'member';
+    setReplyTarget({ id: reply.id, name });
+    composerRef.current?.focus();
   };
 
   return (
@@ -85,7 +139,7 @@ export default function CommunityTopicScreen() {
       <FlashList
         data={replies}
         keyExtractor={(item, index) => `reply-${item.id}-${index}`}
-        renderItem={({ item }) => <ReplyRow reply={item} />}
+        renderItem={({ item }) => <ReplyRow reply={item} onReply={() => beginReply(item)} />}
         contentContainerStyle={styles.content}
         ListHeaderComponent={
           <View>
@@ -101,7 +155,13 @@ export default function CommunityTopicScreen() {
                 onRetry={() => topicQuery.refetch()}
               />
             ) : null}
-            {topic ? <TopicCard topic={topic} /> : null}
+            {topic ? (
+              <TopicCard
+                topic={topic}
+                disabled={!user || voteMutation.isPending}
+                onVote={(value) => voteMutation.mutate(value)}
+              />
+            ) : null}
             {websiteUrl ? (
               <Button
                 title="Open topic on website"
@@ -127,8 +187,18 @@ export default function CommunityTopicScreen() {
         }
         ListFooterComponent={
           <View style={styles.composer}>
-            <Text style={styles.composerLabel}>{user ? 'Join the discussion' : 'Sign in to reply'}</Text>
+            <Text style={styles.composerLabel}>
+              {!user ? 'Sign in to reply' : replyTarget ? `Replying to ${replyTarget.name}` : 'Join the discussion'}
+            </Text>
+            {replyTarget ? (
+              <Button
+                title="Cancel reply"
+                variant="secondary"
+                onPress={() => setReplyTarget(null)}
+              />
+            ) : null}
             <TextInput
+              ref={composerRef}
               value={draft}
               onChangeText={setDraft}
               multiline
@@ -145,20 +215,6 @@ export default function CommunityTopicScreen() {
                 disabled={!user || !draft.trim() || replyMutation.isPending}
                 onPress={submitReply}
               />
-              <Button
-                title={voteMutation.isPending ? 'Voting…' : 'Upvote'}
-                variant="secondary"
-                disabled={!user || voteMutation.isPending}
-                onPress={() =>
-                  voteMutation.mutate(1, {
-                    onError: (error) =>
-                      Alert.alert(
-                        'Vote failed',
-                        error instanceof Error ? error.message : 'Please try again.',
-                      ),
-                  })
-                }
-              />
             </View>
           </View>
         }
@@ -167,10 +223,19 @@ export default function CommunityTopicScreen() {
   );
 }
 
-function TopicCard({ topic }: { topic: CommunityTopic }) {
+function TopicCard({
+  topic,
+  disabled,
+  onVote,
+}: {
+  topic: CommunityTopic;
+  disabled?: boolean;
+  onVote: (value: 1 | -1) => void;
+}) {
   const theme = useAppTheme();
   const styles = makeStyles(theme);
-  const author = topic.author?.displayName ?? topic.author?.name ?? 'Gistwheel member';
+  const author = topic.author?.displayName ?? topic.author?.name ?? 'Community member';
+  const viewerVote = topicViewerVote(topic);
 
   return (
     <Card style={styles.topicCard}>
@@ -193,8 +258,21 @@ function TopicCard({ topic }: { topic: CommunityTopic }) {
         <Text style={styles.body}>{topic.content}</Text>
       ) : null}
       <View style={styles.stats}>
-        <Ionicons name="arrow-up-outline" size={15} color={theme.textMuted} />
-        <Text style={styles.meta}>{topicVoteCount(topic)} votes</Text>
+        <VoteButton
+          label="Upvote"
+          icon="arrow-up"
+          active={viewerVote === 1}
+          disabled={disabled}
+          onPress={() => onVote(1)}
+        />
+        <Text style={styles.voteCount}>{topicVoteCount(topic)}</Text>
+        <VoteButton
+          label="Downvote"
+          icon="arrow-down"
+          active={viewerVote === -1}
+          disabled={disabled}
+          onPress={() => onVote(-1)}
+        />
         <Ionicons name="chatbubble-outline" size={15} color={theme.textMuted} />
         <Text style={styles.meta}>{topicReplyCount(topic)} replies</Text>
       </View>
@@ -202,7 +280,38 @@ function TopicCard({ topic }: { topic: CommunityTopic }) {
   );
 }
 
-function ReplyRow({ reply }: { reply: CommunityReply }) {
+function VoteButton({
+  label,
+  icon,
+  active,
+  disabled,
+  onPress,
+}: {
+  label: string;
+  icon: 'arrow-up' | 'arrow-down';
+  active: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  const theme = useAppTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => ({ opacity: disabled || pressed ? 0.5 : 1, padding: 4 })}
+    >
+      <Ionicons
+        name={active ? icon : `${icon}-outline` as 'arrow-up-outline' | 'arrow-down-outline'}
+        size={17}
+        color={active ? theme.primary : theme.textMuted}
+      />
+    </Pressable>
+  );
+}
+
+function ReplyRow({ reply, onReply }: { reply: CommunityReply; onReply: () => void }) {
   const theme = useAppTheme();
   const styles = makeStyles(theme);
   const author = reply.author?.displayName ?? reply.author?.name ?? 'Gistwheel member';
@@ -217,6 +326,9 @@ function ReplyRow({ reply }: { reply: CommunityReply }) {
           </Text>
           <Text style={styles.meta}>{reply.createdAt ? formatDate(reply.createdAt) : 'Recently'}</Text>
         </View>
+        <Pressable onPress={onReply} accessibilityRole="button" accessibilityLabel="Reply to this comment">
+          <Text style={styles.replyAction}>Reply</Text>
+        </Pressable>
       </View>
       {reply.contentHtml ? (
         <ArticleHtml html={reply.contentHtml} fallbackUrl={safeWebUrl(reply.link)} />
@@ -245,6 +357,8 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
     meta: { color: theme.textMuted, fontSize: 11, marginTop: 2 },
     body: { color: theme.text, fontSize: 14, lineHeight: 20, marginTop: spacing.md },
     stats: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: spacing.md },
+    voteCount: { color: theme.text, fontSize: 13, fontWeight: '800', minWidth: 28, textAlign: 'center' },
+    replyAction: { color: theme.primary, fontSize: 12, fontWeight: '800', paddingHorizontal: 4 },
     sectionHeader: {
       flexDirection: 'row',
       alignItems: 'baseline',
@@ -254,8 +368,8 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
     },
     sectionTitle: { color: theme.text, fontSize: 16, fontWeight: '800' },
     sectionMeta: { color: theme.textMuted, fontSize: 11 },
-    composer: { marginBottom: spacing.lg },
-    composerLabel: { color: theme.text, fontSize: 14, fontWeight: '800', marginBottom: spacing.sm },
+    composer: { marginBottom: spacing.lg, gap: spacing.sm },
+    composerLabel: { color: theme.text, fontSize: 14, fontWeight: '800' },
     input: {
       backgroundColor: theme.surface,
       borderWidth: 1,
@@ -266,6 +380,6 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
       fontSize: 14,
       minHeight: 88,
     },
-    composerActions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
+    composerActions: { flexDirection: 'row', gap: spacing.sm },
   });
 }

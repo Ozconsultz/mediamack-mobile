@@ -779,11 +779,72 @@ export async function voteReview(id: number, vote: 'up' | 'down'): Promise<unkno
   });
 }
 
-export async function getRequests(page = 1): Promise<ReviewRequest[]> {
-  return requestData<ReviewRequest[]>({
-    path: `${NS}/requests`,
-    query: { page, per_page: 50 },
+export interface RequestTransparency {
+  open: number;
+  fulfilled: number;
+  approved: number;
+  items: ReviewRequest[];
+}
+
+/** Public, sanitized request board supplied by the companion plugin. */
+export async function getRequests(limit = 50, signal?: AbortSignal): Promise<ReviewRequest[]> {
+  const payload = await requestData<unknown>({
+    path: `${APP_NS}/app/request-transparency`,
+    query: { limit },
+    signal,
   });
+  const root = asRecord(payload);
+  const rows = Array.isArray(root.items) ? root.items : Array.isArray(payload) ? payload : [];
+  return rows
+    .map((row): ReviewRequest | null => {
+      const item = asRecord(row);
+      const id = asNumber(item.id, 0);
+      const title = plain(item.title);
+      if (!id || !title) return null;
+      const requestedBy = asRecord(item.requestedBy ?? item.requested_by);
+      return {
+        ...item,
+        id,
+        title,
+        schema: String(item.schema ?? item.schema_key ?? ''),
+        status: asString(item.status, 'open'),
+        votes: asNumber(item.votes ?? item.upvotes, 0),
+        created_at: asString(item.created_at, asString(item.createdAt)),
+        requestedBy: Object.keys(requestedBy).length > 0 ? requestedBy : undefined,
+      } as ReviewRequest;
+    })
+    .filter((item): item is ReviewRequest => Boolean(item));
+}
+
+export interface ReviewRequestDraft {
+  schema: string;
+  title: string;
+  note?: string;
+  referenceUrl?: string;
+}
+
+export async function createReviewRequest(draft: ReviewRequestDraft): Promise<{
+  id: number;
+  message: string;
+  status: string;
+}> {
+  const payload = await requestData<unknown>({
+    path: `${APP_NS}/app/request-review`,
+    method: 'POST',
+    auth: true,
+    body: {
+      schema: draft.schema,
+      title: draft.title,
+      note: draft.note,
+      reference_url: draft.referenceUrl,
+    },
+  });
+  const root = asRecord(payload);
+  return {
+    id: asNumber(root.id, 0),
+    message: asString(root.message, 'Your request was submitted.'),
+    status: asString(root.status, 'pending'),
+  };
 }
 
 export async function getReviewForm(

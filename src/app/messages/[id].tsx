@@ -1,9 +1,19 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type ScrollViewInstance,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useLocalSearchParams } from 'expo-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { AppHeader } from '@/components/AppHeader';
 import { Avatar } from '@/components/Avatar';
 import { Button, ErrorState, LoadingState } from '@/components/ui';
@@ -16,12 +26,30 @@ import {
   messageText,
   normalizeBridgeMessage,
   sendBridgeMessage,
+  type BridgeMember,
   type BridgeMessage,
+  type BridgeMessagePage,
 } from '@/lib/bridge';
 import { stripHtml } from '@/lib/html';
 import { radius, spacing, useAppTheme } from '@/theme';
 
 type BridgeState = 'checking' | 'ready' | 'error';
+
+interface MessagePages {
+  pages: BridgeMessagePage[];
+  pageParams: unknown[];
+}
+
+type ThreadRow =
+  | { kind: 'divider'; id: string; label: string }
+  | {
+      kind: 'message';
+      id: string;
+      message: BridgeMessage;
+      mine: boolean;
+      name: string;
+      grouped: boolean;
+    };
 
 export default function MessageThreadScreen() {
   const params = useLocalSearchParams<{ id: string }>();
@@ -31,6 +59,8 @@ export default function MessageThreadScreen() {
   const [draft, setDraft] = useState('');
   const [bridgeState, setBridgeState] = useState<BridgeState>('checking');
   const styles = makeStyles(theme);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const stickToBottom = useRef(true);
 
   const auth = useAuth();
   const currentUserId = auth.user?.id;
@@ -54,28 +84,80 @@ export default function MessageThreadScreen() {
     };
   }, []);
 
-  const query = useQuery({
-    queryKey: ['bridge-thread', id],
-    queryFn: ({ signal }) => getBridgeThread(id, undefined, signal),
+  useEffect(() => {
+    stickToBottom.current = true;
+  }, [id]);
+
+  const threadKey = useMemo(() => ['bridge-thread', id] as const, [id]);
+  const messages = useInfiniteQuery({
+    queryKey: threadKey,
+    queryFn: ({ pageParam, signal }) =>
+      getBridgeThread(id, { before: pageParam as string | undefined, perPage: 30, signal }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => (last.hasMore && last.nextCursor ? last.nextCursor : undefined),
     enabled: bridgeState === 'ready' && id > 0,
+    staleTime: 30 * 1000,
   });
 
   // Normalize defensively: upstream MVS fields and bridge normalizers vary.
-  // Keep this hook above all early returns so React's hook order stays stable.
-  const messages = useMemo(
-    () =>
-      (query.data?.messages ?? [])
-        .map((raw, index) => normalizeBridgeMessage(raw, currentUserId, `thread-${id}-${index}`))
-        .filter((message): message is BridgeMessage => Boolean(message)),
-    [query.data?.messages, currentUserId, id],
-  );
+  const normalized = useMemo(() => {
+    const newestFirst = (messages.data?.pages ?? [])
+      .flatMap((page) => page.messages)
+      .map((raw, index) => normalizeBridgeMessage(raw, currentUserId, `thread-${id}-${index}`))
+      .filter((message): message is BridgeMessage => Boolean(message));
+    // MVS returns newest-first pages. Chat views read oldest-to-newest.
+    return newestFirst.reverse();
+  }, [messages.data?.pages, currentUserId, id]);
+
+  const rows = useMemo(() => buildThreadRows(normalized, currentUserId), [normalized, currentUserId]);
 
   const send = useMutation({
     mutationFn: (content: string) => sendBridgeMessage({ conversationId: id, content }),
-    onSuccess: async () => {
+    onMutate: async (content) => {
+      await queryClient.cancelQueries({ queryKey: threadKey });
+      const previous = queryClient.getQueryData<MessagePages>(threadKey);
+      const pendingId = `pending-${Date.now()}`;
+      const optimistic: BridgeMessage = {
+        id: pendingId,
+        content,
+        createdAt: new Date().toISOString(),
+        author: {
+          id: currentUserId,
+          displayName: auth.user?.displayName || auth.user?.username || 'You',
+        } satisfies BridgeMember,
+        viewerState: { isMine: true },
+        pending: true,
+      };
+      queryClient.setQueryData<MessagePages>(threadKey, (current) => {
+        if (!current) {
+          return { pages: [{ messages: [optimistic], hasMore: false }], pageParams: [] };
+        }
+        const [first, ...rest] = current.pages;
+        return {
+          ...current,
+          pages: [
+            { ...first, messages: [optimistic, ...(first.messages ?? [])] },
+            ...rest,
+          ],
+        };
+      });
+      stickToBottom.current = true;
+      return { previous, pendingId };
+    },
+    onSuccess: async (_result, _content, context) => {
       setDraft('');
-      await queryClient.invalidateQueries({ queryKey: ['bridge-thread', id] });
-      await queryClient.invalidateQueries({ queryKey: ['bridge-threads'] });
+      if (context?.pendingId) {
+        queryClient.setQueryData<MessagePages>(threadKey, (current) =>
+          removePendingMessage(current, context.pendingId),
+        );
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: threadKey }),
+        queryClient.invalidateQueries({ queryKey: ['bridge-threads'] }),
+      ]);
+    },
+    onError: (_error, _content, context) => {
+      if (context?.previous) queryClient.setQueryData(threadKey, context.previous);
     },
   });
 
@@ -91,127 +173,280 @@ export default function MessageThreadScreen() {
     }
   };
 
-  if (bridgeState === 'checking') {
-    return (
-      <SafeAreaView style={styles.safe}>
-        <LoadingState label="Checking Gistwheel connectionâ€¦" />
-      </SafeAreaView>
-    );
-  }
-  if (bridgeState === 'error') {
-    return (
-      <SafeAreaView style={styles.safe}>
-        <View style={styles.errorWrap}>
-          <ErrorState
+  const handleContentSizeChange = useCallback(() => {
+    if (stickToBottom.current) scrollRef.current?.scrollToEnd({ animated: false });
+  }, []);
+
+  const submit = () => {
+    const content = draft.trim();
+    if (!content || send.isPending) return;
+    stickToBottom.current = true;
+    send.mutate(content);
+  };
+
+  return (
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+      <KeyboardAvoidingView
+        style={styles.screen}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}
+      >
+        <AppHeader title="Conversation" subtitle={`Thread ${id || '—'}`} showBack />
+
+        {bridgeState === 'checking' ? (
+          <LoadingState label="Checking Gistwheel connection…" />
+        ) : bridgeState === 'error' ? (
+          <BridgeErrorState
             message={friendlyBridgeError(
               undefined,
               'The Gistwheel connection could not be established. Reconnect to view this conversation.',
             )}
+            onReconnect={() => void reconnect()}
           />
-          <Button title="Reconnect Gistwheel" onPress={() => void reconnect()} variant="secondary" />
-        </View>
-      </SafeAreaView>
-    );
-  }
-  if (query.isPending) {
-    return (
-      <SafeAreaView style={styles.safe}>
-        <LoadingState label="Loading conversationâ€¦" />
-      </SafeAreaView>
-    );
-  }
-  if (query.isError) {
-    return (
-      <SafeAreaView style={styles.safe}>
-        <View style={styles.errorWrap}>
-          <ErrorState
-            message={friendlyBridgeError(query.error, 'This conversation could not be loaded. Please try again.')}
+        ) : messages.isPending ? (
+          <LoadingState label="Loading conversation…" />
+        ) : messages.isError ? (
+          <BridgeErrorState
+            message={friendlyBridgeError(messages.error, 'This conversation could not be loaded. Please try again.')}
+            onReconnect={() => void reconnect()}
           />
-          <Button title="Reconnect Gistwheel" onPress={() => void reconnect()} variant="secondary" />
-        </View>
-      </SafeAreaView>
-    );
-  }
+        ) : (
+          <>
+            <ScrollView
+              ref={scrollRef}
+              style={styles.list}
+              contentContainerStyle={styles.listContent}
+              showsVerticalScrollIndicator={false}
+              onContentSizeChange={handleContentSizeChange}
+              onScroll={(event) => {
+                const { contentSize, contentOffset, layoutMeasurement } = event.nativeEvent;
+                const distance = contentSize.height - contentOffset.y - layoutMeasurement.height;
+                stickToBottom.current = distance < 140;
+              }}
+              scrollEventThrottle={16}
+              keyboardShouldPersistTaps="handled"
+            >
+              {messages.hasNextPage ? (
+                <View style={styles.loadOlder}>
+                  <Button
+                    title={messages.isFetchingNextPage ? 'Loading older…' : 'Load older messages'}
+                    variant="secondary"
+                    loading={messages.isFetchingNextPage}
+                    disabled={messages.isFetchingNextPage}
+                    onPress={() => {
+                      stickToBottom.current = false;
+                      void messages.fetchNextPage();
+                    }}
+                  />
+                </View>
+              ) : null}
 
-  return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-      <View style={styles.screen}>
-        <AppHeader title="Conversation" subtitle={`Thread ${id}`} showBack />
-        <ScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
-          {messages.length === 0 ? <Text style={styles.empty}>No messages in this thread yet.</Text> : null}
-          {messages.map((message) => (
-            <MessageBubble
-              key={String(message.id)}
-              message={message}
-              currentUserId={currentUserId}
-            />
-          ))}
-          {send.isError ? (
-            <View style={styles.sendError}>
-              <Text style={styles.error}>
-                {friendlyBridgeError(send.error, 'Your message could not be sent. Please try again.')}
-              </Text>
-              <Pressable onPress={() => void reconnect()} accessibilityRole="button">
-                <Text style={styles.reconnectText}>Reconnect Gistwheel</Text>
+              {rows.length === 0 ? (
+                <Text style={styles.empty}>No messages in this thread yet.</Text>
+              ) : null}
+
+              {rows.map((row) =>
+                row.kind === 'divider' ? (
+                  <View key={row.id} style={styles.divider}>
+                    <Text style={styles.dividerText}>{row.label}</Text>
+                  </View>
+                ) : (
+                  <MessageBubble
+                    key={row.id}
+                    message={row.message}
+                    mine={row.mine}
+                    name={row.name}
+                    grouped={row.grouped}
+                    currentUserId={currentUserId}
+                  />
+                ),
+              )}
+
+              {send.isError ? (
+                <View style={styles.sendError}>
+                  <Text style={styles.error}>
+                    {friendlyBridgeError(send.error, 'Your message could not be sent. Please try again.')}
+                  </Text>
+                  <Pressable onPress={() => void reconnect()} accessibilityRole="button">
+                    <Text style={styles.reconnectText}>Reconnect Gistwheel</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+            </ScrollView>
+
+            <View style={styles.composer}>
+              <TextInput
+                value={draft}
+                onChangeText={setDraft}
+                placeholder="Write a message…"
+                placeholderTextColor={theme.textMuted}
+                style={styles.input}
+                multiline
+                maxLength={4000}
+                editable={!send.isPending}
+                onSubmitEditing={submit}
+              />
+              <Pressable
+                onPress={submit}
+                disabled={!draft.trim() || send.isPending}
+                style={({ pressed }) => [
+                  styles.send,
+                  { opacity: !draft.trim() || send.isPending || pressed ? 0.6 : 1 },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Send message"
+              >
+                <Ionicons name="send" size={18} color="#FFFFFF" />
               </Pressable>
             </View>
-          ) : null}
-        </ScrollView>
-
-        <View style={styles.composer}>
-          <TextInput
-            value={draft}
-            onChangeText={setDraft}
-            placeholder="Write a messageâ€¦"
-            placeholderTextColor={theme.textMuted}
-            style={styles.input}
-            multiline
-            maxLength={4000}
-          />
-          <Pressable
-            onPress={() => draft.trim() && send.mutate(draft.trim())}
-            disabled={!draft.trim() || send.isPending}
-            style={({ pressed }) => [
-              styles.send,
-              { opacity: !draft.trim() || send.isPending || pressed ? 0.6 : 1 },
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel="Send message"
-          >
-            <Ionicons name="send" size={18} color="#FFFFFF" />
-          </Pressable>
-        </View>
-      </View>
+          </>
+        )}
+      </KeyboardAvoidingView>
     </SafeAreaView>
+  );
+}
+
+function buildThreadRows(
+  messages: BridgeMessage[],
+  currentUserId?: number | string | null,
+): ThreadRow[] {
+  const rows: ThreadRow[] = [];
+  let lastDay = '';
+  let previous: { mine: boolean; sender: string; at: number } | null = null;
+
+  messages.forEach((message, index) => {
+    const at = parseTime(message.createdAt);
+    const day = at ? localDayKey(at) : 'unknown';
+    if (day !== lastDay) {
+      rows.push({ kind: 'divider', id: `day-${day}-${index}`, label: dayLabel(at, day) });
+      lastDay = day;
+      previous = null;
+    }
+
+    const mine = isMineMessage(message, currentUserId);
+    const senderId = String(
+      message.author?.id ??
+        (message as { sender_id?: unknown }).sender_id ??
+        (message as { senderId?: unknown }).senderId ??
+        'unknown',
+    );
+    const grouped =
+      previous !== null &&
+      previous.mine === mine &&
+      previous.sender === senderId &&
+      at > 0 &&
+      at - previous.at < 5 * 60 * 1000;
+
+    rows.push({
+      kind: 'message',
+      id: `message-${String(message.id)}-${index}`,
+      message,
+      mine,
+      name: mine ? 'You' : message.author?.displayName || message.author?.name || 'Member',
+      grouped,
+    });
+    previous = { mine, sender: senderId, at };
+  });
+
+  return rows;
+}
+
+function parseTime(value?: string): number {
+  if (!value) return 0;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 0 : date.getTime();
+}
+
+function localDayKey(timestamp: number): string {
+  if (!timestamp) return 'unknown';
+  const date = new Date(timestamp);
+  return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+}
+
+function dayLabel(timestamp: number, fallback: string): string {
+  if (!timestamp) return 'Earlier';
+  const today = new Date();
+  const yesterday = new Date();
+  yesterday.setDate(today.getDate() - 1);
+  if (localDayKey(timestamp) === localDayKey(today.getTime())) return 'Today';
+  if (localDayKey(timestamp) === localDayKey(yesterday.getTime())) return 'Yesterday';
+  return new Date(timestamp).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  }) || fallback;
+}
+
+function removePendingMessage(
+  data: MessagePages | undefined,
+  pendingId: string,
+): MessagePages | undefined {
+  if (!data) return data;
+  return {
+    ...data,
+    pages: data.pages.map((page) => ({
+      ...page,
+      messages: (page.messages ?? []).filter((message) => String(message.id) !== pendingId),
+    })),
+  };
+}
+
+function BridgeErrorState({ message, onReconnect }: { message: string; onReconnect: () => void }) {
+  const theme = useAppTheme();
+  const styles = makeStyles(theme);
+  return (
+    <View style={styles.errorWrap}>
+      <ErrorState message={message} />
+      <Button title="Reconnect Gistwheel" onPress={onReconnect} variant="secondary" />
+    </View>
   );
 }
 
 function MessageBubble({
   message,
+  mine,
+  name,
+  grouped,
   currentUserId,
 }: {
   message: BridgeMessage;
+  mine: boolean;
+  name: string;
+  grouped: boolean;
   currentUserId?: number;
 }) {
   const theme = useAppTheme();
   const styles = makeStyles(theme);
-  // viewerState.isMine is often missing from MVS/Jetonomy payloads; the helper
-  // falls back to explicit flags and sender-id comparison.
-  const mine = isMineMessage(message, currentUserId);
-  const name = message.author?.displayName || message.author?.name || 'Member';
-  // Plain text is always rendered; strip HTML as an explicit fallback when the
-  // normalized message has no plain text but still carries safe HTML.
   const text =
     messageText(message) ||
     stripHtml(typeof message.contentHtml === 'string' ? message.contentHtml : '') ||
     'Message';
+  const time = parseTime(message.createdAt)
+    ? new Date(message.createdAt as string).toLocaleTimeString(undefined, {
+        hour: 'numeric',
+        minute: '2-digit',
+      })
+    : '';
+  const pending = Boolean((message as { pending?: boolean }).pending);
 
   return (
-    <View style={[styles.bubbleRow, mine ? styles.mineRow : null]}>
-      {!mine ? <Avatar name={name} uri={message.author?.avatarUrl} size={28} /> : null}
+    <View
+      style={[
+        styles.bubbleRow,
+        mine ? styles.mineRow : null,
+        grouped ? styles.groupedRow : null,
+        pending ? styles.pendingRow : null,
+      ]}
+    >
+      {!mine && !grouped ? <Avatar name={name} uri={message.author?.avatarUrl} size={28} /> : null}
+      {!mine && grouped ? <View style={styles.avatarSpacer} /> : null}
       <View style={[styles.bubble, mine ? styles.mineBubble : null]}>
-        {!mine ? <Text style={styles.sender}>{name}</Text> : null}
+        {!mine && !grouped ? <Text style={styles.sender}>{name}</Text> : null}
         <Text style={mine ? styles.mineText : styles.theirText}>{text}</Text>
+        <View style={styles.bubbleMeta}>
+          {pending ? <Text style={styles.pendingText}>Sending…</Text> : null}
+          {time ? <Text style={mine ? styles.mineTime : styles.time}>{time}</Text> : null}
+        </View>
       </View>
     </View>
   );
@@ -222,9 +457,25 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
     safe: { flex: 1, backgroundColor: theme.background },
     screen: { flex: 1 },
     errorWrap: { gap: spacing.sm, paddingTop: spacing.md },
-    list: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, flexGrow: 1 },
-    bubbleRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm, marginBottom: spacing.sm },
+    list: { flex: 1 },
+    listContent: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm, flexGrow: 1 },
+    loadOlder: { marginBottom: spacing.md },
+    divider: { alignItems: 'center', marginVertical: spacing.md },
+    dividerText: {
+      color: theme.textMuted,
+      fontSize: 11,
+      fontWeight: '800',
+      backgroundColor: theme.surfaceAlt,
+      borderRadius: radius.pill,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      overflow: 'hidden',
+    },
+    bubbleRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm, marginBottom: spacing.md },
+    groupedRow: { marginTop: -spacing.sm, marginBottom: spacing.sm },
+    pendingRow: { opacity: 0.65 },
     mineRow: { justifyContent: 'flex-end' },
+    avatarSpacer: { width: 28 },
     bubble: {
       maxWidth: '78%',
       backgroundColor: theme.surface,
@@ -238,6 +489,10 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
     sender: { color: theme.textMuted, fontSize: 11, marginBottom: 3 },
     theirText: { color: theme.text, fontSize: 14, lineHeight: 20 },
     mineText: { color: '#FFFFFF', fontSize: 14, lineHeight: 20 },
+    bubbleMeta: { flexDirection: 'row', gap: spacing.sm, marginTop: 3 },
+    time: { color: theme.textMuted, fontSize: 10 },
+    mineTime: { color: 'rgba(255,255,255,0.75)', fontSize: 10 },
+    pendingText: { color: theme.textMuted, fontSize: 10, fontStyle: 'italic' },
     empty: { color: theme.textMuted, textAlign: 'center', marginTop: spacing.xl },
     sendError: { marginBottom: spacing.sm, gap: 4 },
     error: { color: theme.danger, fontSize: 12 },

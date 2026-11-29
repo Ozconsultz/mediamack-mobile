@@ -48,7 +48,7 @@ export default function CommunitySpaceScreen() {
           <View>
             <AppHeader
               title={spaceSlug.replace(/-/g, ' ')}
-              subtitle="Jetonomy forums in this space"
+              subtitle="Community discussions in this space"
               showBack
             />
             <View style={styles.hero}>

@@ -73,12 +73,12 @@ export default function SearchScreen() {
                 <Ionicons name="search" size={20} color="#FFFFFF" />
               </Pressable>
             </View>
-            {term.length > 0 && results.isPending ? <LoadingState label="Searchingâ€¦" /> : null}
+            {term.length > 0 && results.isPending ? <LoadingState label="Searching…" /> : null}
             {results.isError ? (
               <ErrorState message="Search is unavailable right now." onRetry={() => results.refetch()} />
             ) : null}
             {results.isSuccess && items.length === 0 ? (
-              <EmptyState title="No matches" message={`Nothing found for â€œ${term}â€.`} />
+              <EmptyState title="No matches" message={`Nothing found for “${term}”.`} />
             ) : null}
           </View>
         }

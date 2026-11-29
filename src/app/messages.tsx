@@ -1,16 +1,16 @@
-import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FlashList } from '@shopify/flash-list';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { AppHeader } from '@/components/AppHeader';
 import { Avatar } from '@/components/Avatar';
 import { Button, EmptyState, ErrorState, LoadingState } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
 import { ensureBridgeToken, friendlyBridgeError, getBridgeThreads, type BridgeThread } from '@/lib/bridge';
-import { radius, spacing, useAppTheme } from '@/theme';
+import { spacing, useAppTheme } from '@/theme';
 
 type BridgeState = 'checking' | 'ready' | 'error';
 
@@ -21,6 +21,7 @@ export default function MessagesScreen() {
   const { user } = auth;
   const styles = makeStyles(theme);
   const [bridgeState, setBridgeState] = useState<BridgeState>('checking');
+  const [search, setSearch] = useState('');
 
   // Other AuthContext versions may expose a manual bridge refresh; optional
   // access keeps this screen compatible with either shape.
@@ -53,25 +54,83 @@ export default function MessagesScreen() {
     }
   };
 
-  const query = useQuery({
+  const threads = useInfiniteQuery({
     queryKey: ['bridge-threads', user?.id ?? 0],
-    queryFn: ({ signal }) => getBridgeThreads(signal),
+    queryFn: ({ pageParam, signal }) =>
+      getBridgeThreads({ page: Number(pageParam ?? 1), perPage: 30, signal }),
+    initialPageParam: 1,
+    getNextPageParam: (last, pages) =>
+      last.hasMore ? (last.page ?? pages.length) + 1 : undefined,
     enabled: bridgeState === 'ready' && Boolean(user),
+    staleTime: 30 * 1000,
   });
+
+  const allThreads = useMemo(
+    () => threads.data?.pages.flatMap((page) => page.threads) ?? [],
+    [threads.data],
+  );
+  const term = search.trim().toLowerCase();
+  const visibleThreads = useMemo(() => {
+    if (!term) return allThreads;
+    return allThreads.filter((thread) =>
+      threadSearchText(thread).toLowerCase().includes(term),
+    );
+  }, [allThreads, term]);
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <FlashList
-        data={query.data?.threads ?? []}
+        data={visibleThreads}
         keyExtractor={(item) => String(item.id)}
-        renderItem={({ item }) => <ThreadRow thread={item} onPress={() => router.push(`/messages/${item.id}`)} />}
+        renderItem={({ item }) => (
+          <ThreadRow thread={item} onPress={() => router.push(`/messages/${item.id}`)} />
+        )}
         contentContainerStyle={styles.content}
+        refreshing={threads.isRefetching}
+        onRefresh={() => void threads.refetch()}
+        onEndReached={() => {
+          if (visibleThreads.length === allThreads.length && threads.hasNextPage && !threads.isFetchingNextPage) {
+            void threads.fetchNextPage();
+          }
+        }}
+        onEndReachedThreshold={0.4}
         ListHeaderComponent={
-          <AppHeader
-            title="Messages"
-            subtitle="Your Gistwheel conversations"
-            showBack
-          />
+          <View>
+            <AppHeader
+              title="Messages"
+              subtitle="Your Gistwheel conversations"
+              showBack
+            />
+            <View style={styles.searchRow}>
+              <Ionicons name="search-outline" size={17} color={theme.textMuted} />
+              <TextInput
+                value={search}
+                onChangeText={setSearch}
+                placeholder="Search loaded conversations"
+                placeholderTextColor={theme.textMuted}
+                style={styles.searchInput}
+                autoCorrect={false}
+              />
+              {search ? (
+                <Pressable onPress={() => setSearch('')} accessibilityRole="button" accessibilityLabel="Clear search">
+                  <Ionicons name="close-circle" size={18} color={theme.textMuted} />
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
+        }
+        ListFooterComponent={
+          threads.hasNextPage ? (
+            <View style={styles.footer}>
+              <Button
+                title={threads.isFetchingNextPage ? 'Loading more…' : 'Load older conversations'}
+                variant="secondary"
+                loading={threads.isFetchingNextPage}
+                disabled={threads.isFetchingNextPage}
+                onPress={() => void threads.fetchNextPage()}
+              />
+            </View>
+          ) : null
         }
         ListEmptyComponent={
           bridgeState === 'error' ? (
@@ -84,13 +143,15 @@ export default function MessagesScreen() {
             />
           ) : !user ? (
             <EmptyState title="Sign in to see messages" message="Sign in to your Gistwheel account to view conversations." />
-          ) : bridgeState === 'checking' || query.isPending ? (
-            <LoadingState label={bridgeState === 'checking' ? 'Checking Gistwheel connectionâ€¦' : 'Loading conversationsâ€¦'} />
-          ) : query.isError ? (
+          ) : bridgeState === 'checking' || threads.isPending ? (
+            <LoadingState label={bridgeState === 'checking' ? 'Checking Gistwheel connection…' : 'Loading conversations…'} />
+          ) : threads.isError ? (
             <BridgeErrorState
-              message={friendlyBridgeError(query.error, 'Conversations could not be loaded. Please try again.')}
+              message={friendlyBridgeError(threads.error, 'Conversations could not be loaded. Please try again.')}
               onReconnect={() => void reconnect()}
             />
+          ) : term ? (
+            <EmptyState title="No matches" message={`No conversations match “${search.trim()}”.`} />
           ) : (
             <EmptyState title="No messages yet" message="Your Gistwheel conversations will appear here." />
           )
@@ -98,6 +159,13 @@ export default function MessagesScreen() {
       />
     </SafeAreaView>
   );
+}
+
+function threadSearchText(thread: BridgeThread): string {
+  const participants = (thread.participants ?? [])
+    .map((person) => [person.displayName, person.name].filter(Boolean).join(' '))
+    .join(' ');
+  return [thread.title, thread.preview, participants].filter(Boolean).join(' ');
 }
 
 function BridgeErrorState({ message, onReconnect }: { message: string; onReconnect: () => void }) {
@@ -155,6 +223,20 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: theme.background },
     content: { paddingHorizontal: spacing.md, paddingBottom: spacing.xl },
+    searchRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      backgroundColor: theme.surface,
+      borderWidth: 1,
+      borderColor: theme.border,
+      borderRadius: 12,
+      paddingHorizontal: spacing.md,
+      minHeight: 44,
+      marginBottom: spacing.md,
+    },
+    searchInput: { flex: 1, color: theme.text, fontSize: 14, paddingVertical: spacing.sm },
+    footer: { marginBottom: spacing.md },
     errorWrap: { gap: spacing.sm, paddingTop: spacing.md },
     row: {
       flexDirection: 'row',
@@ -163,7 +245,7 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
       backgroundColor: theme.surface,
       borderWidth: 1,
       borderColor: theme.border,
-      borderRadius: radius.md,
+      borderRadius: 12,
       padding: spacing.md,
       marginBottom: spacing.sm,
     },

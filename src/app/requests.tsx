@@ -1,6 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FlashList } from '@shopify/flash-list';
+import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { AppHeader } from '@/components/AppHeader';
 import { Button, Card, EmptyState, ErrorState, LoadingState } from '@/components/ui';
@@ -12,11 +13,13 @@ import { radius, spacing, useAppTheme } from '@/theme';
 
 export default function RequestsScreen() {
   const theme = useAppTheme();
+  const router = useRouter();
   const styles = makeStyles(theme);
 
   const query = useQuery({
     queryKey: ['review-requests'],
-    queryFn: ({ signal }) => getRequests(1),
+    queryFn: ({ signal }) => getRequests(50, signal),
+    staleTime: 60 * 1000,
   });
 
   return (
@@ -42,6 +45,8 @@ export default function RequestsScreen() {
           </Card>
         )}
         contentContainerStyle={styles.content}
+        refreshing={query.isRefetching}
+        onRefresh={() => query.refetch()}
         ListHeaderComponent={
           <View>
             <AppHeader
@@ -49,6 +54,8 @@ export default function RequestsScreen() {
               subtitle="What the community wants reviewed next"
               showBack
             />
+            <Button title="REQUEST A REVIEW" onPress={() => router.push('/request-review')} />
+            <View style={styles.gap} />
             <Button
               title="Open community requests"
               variant="secondary"
@@ -61,10 +68,7 @@ export default function RequestsScreen() {
           query.isPending ? (
             <LoadingState label="Loading requests…" />
           ) : query.isError ? (
-            <ErrorState
-              message={query.error instanceof Error ? query.error.message : 'Could not load requests.'}
-              onRetry={() => query.refetch()}
-            />
+            <ErrorState message={requestErrorMessage(query.error)} onRetry={() => query.refetch()} />
           ) : (
             <EmptyState title="No requests yet" message="Community review requests will appear here." />
           )
@@ -72,6 +76,17 @@ export default function RequestsScreen() {
       />
     </SafeAreaView>
   );
+}
+
+function requestErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : 'Could not load requests.';
+  if (/cannot view|forbidden|moderat|not authorized/i.test(message)) {
+    return 'This site is using an older request board that requires moderator access. Ask the site administrator to update the Mediamack companion plugin.';
+  }
+  if (/sign in|token|unauthori[sz]ed|401/i.test(message)) {
+    return 'Sign in again to view review requests.';
+  }
+  return message;
 }
 
 function makeStyles(theme: ReturnType<typeof useAppTheme>) {

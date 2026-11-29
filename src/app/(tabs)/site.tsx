@@ -90,7 +90,7 @@ export default function GistwheelScreen() {
               </View>
               <View style={styles.actionButton}>
                 <Button
-                  title="BuddyNext spaces"
+                  title="Community spaces"
                   variant="secondary"
                   onPress={() => router.push('/community/spaces')}
                 />
@@ -106,7 +106,7 @@ export default function GistwheelScreen() {
                 <Ionicons name="arrow-forward" size={17} color={theme.primary} />
               ) : null}
             </View>
-            {articles.isPending ? <LoadingState label="Loading articlesâ€¦" /> : null}
+            {articles.isPending ? <LoadingState label="Loading articles…" /> : null}
             {articles.isError ? (
               <ErrorState
                 message="Articles could not be loaded right now."
@@ -132,7 +132,7 @@ export default function GistwheelScreen() {
               </View>
             </View>
 
-            {feed.isPending ? <LoadingState label="Loading Gistwheel discussionsâ€¦" /> : null}
+            {feed.isPending ? <LoadingState label="Loading Gistwheel discussions…" /> : null}
             {feed.isError ? (
               <ErrorState
                 message={feed.error instanceof Error ? feed.error.message : 'Could not load the community feed.'}
@@ -151,7 +151,7 @@ export default function GistwheelScreen() {
           feed.hasNextPage ? (
             <View style={styles.footer}>
               <Button
-                title={feed.isFetchingNextPage ? 'Loadingâ€¦' : 'Load more discussions'}
+                title={feed.isFetchingNextPage ? 'Loading…' : 'Load more discussions'}
                 variant="secondary"
                 loading={feed.isFetchingNextPage}
                 onPress={() => feed.fetchNextPage()}

@@ -147,6 +147,22 @@ export default function ReviewsScreen() {
               }
             />
             <View style={styles.headerGap} />
+            <Button
+              title="REQUEST A REVIEW"
+              variant="secondary"
+              onPress={() =>
+                user
+                  ? router.push('/request-review')
+                  : router.push('/login?next=/request-review')
+              }
+            />
+            <View style={styles.headerGap} />
+            <Button
+              title="View review requests"
+              variant="secondary"
+              onPress={() => router.push('/requests')}
+            />
+            <View style={styles.headerGap} />
           </View>
         }
         ListEmptyComponent={
