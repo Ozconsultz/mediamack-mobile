@@ -9,7 +9,13 @@ import { AppHeader } from '@/components/AppHeader';
 import { Avatar } from '@/components/Avatar';
 import { Button, EmptyState, ErrorState, LoadingState } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
-import { ensureBridgeToken, friendlyBridgeError, getBridgeThreads, type BridgeThread } from '@/lib/bridge';
+import {
+  ensureBridgeToken,
+  friendlyBridgeError,
+  getBridgeThreads,
+  normalizeBridgeThread,
+  type BridgeThread,
+} from '@/lib/bridge';
 import { spacing, useAppTheme } from '@/theme';
 
 type BridgeState = 'checking' | 'ready' | 'error';
@@ -65,10 +71,14 @@ export default function MessagesScreen() {
     staleTime: 30 * 1000,
   });
 
-  const allThreads = useMemo(
-    () => threads.data?.pages.flatMap((page) => page.threads) ?? [],
-    [threads.data],
-  );
+  const allThreads = useMemo(() => {
+    const pages = threads.data?.pages;
+    return (Array.isArray(pages) ? pages : []).flatMap((page) =>
+      (Array.isArray(page?.threads) ? page.threads : [])
+        .map((thread) => normalizeBridgeThread(thread))
+        .filter((thread): thread is BridgeThread => Boolean(thread)),
+    );
+  }, [threads.data]);
   const term = search.trim().toLowerCase();
   const visibleThreads = useMemo(() => {
     if (!term) return allThreads;
@@ -161,11 +171,32 @@ export default function MessagesScreen() {
   );
 }
 
-function threadSearchText(thread: BridgeThread): string {
-  const participants = (thread.participants ?? [])
-    .map((person) => [person.displayName, person.name].filter(Boolean).join(' '))
+function threadSearchText(value: unknown): string {
+  const thread = value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+  const rawParticipants = Array.isArray(thread.participants) ? thread.participants : [];
+  const participants = rawParticipants
+    .map((person) => {
+      const record = person && typeof person === 'object' && !Array.isArray(person)
+        ? (person as Record<string, unknown>)
+        : {};
+      return [readText(record.displayName), readText(record.name)].filter(Boolean).join(' ');
+    })
     .join(' ');
-  return [thread.title, thread.preview, participants].filter(Boolean).join(' ');
+  return [readText(thread.title), readText(thread.preview), participants].filter(Boolean).join(' ');
+}
+
+function readText(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const record = value as Record<string, unknown>;
+    for (const key of ['rendered', 'text', 'value']) {
+      if (typeof record[key] === 'string') return record[key] as string;
+    }
+  }
+  return '';
 }
 
 function BridgeErrorState({ message, onReconnect }: { message: string; onReconnect: () => void }) {

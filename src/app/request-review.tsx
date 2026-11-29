@@ -1,14 +1,14 @@
-import { useMemo, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AppHeader } from '@/components/AppHeader';
 import { Button, Card, Chip, ErrorState } from '@/components/ui';
 import { QUERY_KEYS } from '@/config';
 import { useAuth } from '@/context/AuthContext';
 import { useServer } from '@/context/ServerContext';
-import { createReviewRequest } from '@/lib/gistwheel';
+import { createReviewRequest, getReviewRequestFields } from '@/lib/gistwheel';
 import { spacing, useAppTheme } from '@/theme';
 
 export default function RequestReviewScreen() {
@@ -28,14 +28,29 @@ export default function RequestReviewScreen() {
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
   const [referenceUrl, setReferenceUrl] = useState('');
+  const [fieldValues, setFieldValues] = useState<Record<string, string>>({});
+
+  const selectedSchema = String(schema || schemaOptions[0]?.id || '');
+  useEffect(() => {
+    setFieldValues({});
+  }, [selectedSchema]);
+
+  const fieldsQuery = useQuery({
+    queryKey: [QUERY_KEYS.reviewRequestFields, selectedSchema],
+    queryFn: ({ signal }) => getReviewRequestFields(selectedSchema, signal),
+    enabled: Boolean(selectedSchema),
+    staleTime: 10 * 60 * 1000,
+  });
+  const requestFields = fieldsQuery.data?.fields ?? [];
 
   const mutation = useMutation({
     mutationFn: () =>
       createReviewRequest({
-        schema: String(schema || schemaOptions[0]?.id || ''),
+        schema: selectedSchema,
         title: title.trim(),
         note: note.trim() || undefined,
         referenceUrl: referenceUrl.trim() || undefined,
+        fields: fieldValues,
       }),
     onSuccess: async (result) => {
       await Promise.all([
@@ -49,13 +64,17 @@ export default function RequestReviewScreen() {
   });
 
   const submit = () => {
-    const selectedSchema = String(schema || schemaOptions[0]?.id || '');
     if (!selectedSchema) {
       Alert.alert('Choose an item type', 'Select the type of item you would like reviewed.');
       return;
     }
     if (title.trim().length < 2) {
       Alert.alert('Item name required', 'Enter the name of the item you would like reviewed.');
+      return;
+    }
+    const missing = requestFields.find((field) => field.required && !(fieldValues[field.name] ?? '').trim());
+    if (missing) {
+      Alert.alert('Item detail required', `Please complete “${missing.label}”.`);
       return;
     }
     mutation.mutate(undefined, {
@@ -111,28 +130,72 @@ export default function RequestReviewScreen() {
               maxLength={180}
             />
 
-            <Text style={styles.label}>Why do you want this reviewed? (optional)</Text>
-            <TextInput
-              value={note}
-              onChangeText={setNote}
-              multiline
-              textAlignVertical="top"
-              placeholder="Add a short note…"
-              placeholderTextColor={theme.textMuted}
-              style={styles.input}
-              maxLength={1000}
-            />
+            {fieldsQuery.isPending ? (
+              <Text style={styles.noticeText}>Loading item details for this type…</Text>
+            ) : requestFields.length > 0 ? (
+              requestFields.map((field) => (
+                <View key={`${selectedSchema}-${field.name}`} style={styles.fieldBlock}>
+                  <Text style={styles.label}>
+                    {field.label}
+                    {field.required ? ' *' : ''}
+                  </Text>
+                  {field.options.length > 0 ? (
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
+                      {field.options.map((option) => (
+                        <Chip
+                          key={`${field.name}-${option.value}`}
+                          label={option.label || 'Not specified'}
+                          active={(fieldValues[field.name] ?? '') === option.value}
+                          onPress={() =>
+                            setFieldValues((current) => ({ ...current, [field.name]: option.value }))
+                          }
+                        />
+                      ))}
+                    </ScrollView>
+                  ) : (
+                    <TextInput
+                      value={fieldValues[field.name] ?? ''}
+                      onChangeText={(value) =>
+                        setFieldValues((current) => ({ ...current, [field.name]: value }))
+                      }
+                      placeholder={field.label}
+                      placeholderTextColor={theme.textMuted}
+                      style={field.multiline ? styles.input : styles.shortInput}
+                      multiline={field.multiline}
+                      textAlignVertical={field.multiline ? 'top' : 'auto'}
+                      autoCapitalize={field.type === 'image' || field.type === 'url' ? 'none' : 'sentences'}
+                      keyboardType={field.type === 'image' || field.type === 'url' ? 'url' : 'default'}
+                      maxLength={500}
+                    />
+                  )}
+                </View>
+              ))
+            ) : (
+              <>
+                <Text style={styles.label}>Why do you want this reviewed? (optional)</Text>
+                <TextInput
+                  value={note}
+                  onChangeText={setNote}
+                  multiline
+                  textAlignVertical="top"
+                  placeholder="Add a short note…"
+                  placeholderTextColor={theme.textMuted}
+                  style={styles.input}
+                  maxLength={1000}
+                />
 
-            <Text style={styles.label}>Reference link (optional)</Text>
-            <TextInput
-              value={referenceUrl}
-              onChangeText={setReferenceUrl}
-              placeholder="https://…"
-              placeholderTextColor={theme.textMuted}
-              style={styles.shortInput}
-              autoCapitalize="none"
-              keyboardType="url"
-            />
+                <Text style={styles.label}>Reference link (optional)</Text>
+                <TextInput
+                  value={referenceUrl}
+                  onChangeText={setReferenceUrl}
+                  placeholder="https://…"
+                  placeholderTextColor={theme.textMuted}
+                  style={styles.shortInput}
+                  autoCapitalize="none"
+                  keyboardType="url"
+                />
+              </>
+            )}
 
             <Button
               title={mutation.isPending ? 'Submitting…' : 'Submit request'}
@@ -155,6 +218,7 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
     noticeText: { color: theme.textMuted, fontSize: 13, lineHeight: 19, marginBottom: spacing.sm },
     label: { color: theme.text, fontSize: 13, fontWeight: '800', marginTop: spacing.md, marginBottom: spacing.sm },
     chipRow: { flexGrow: 0, marginBottom: spacing.xs },
+    fieldBlock: { marginBottom: spacing.xs },
     shortInput: {
       backgroundColor: theme.surface,
       borderWidth: 1,

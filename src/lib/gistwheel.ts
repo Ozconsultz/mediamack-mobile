@@ -816,11 +816,82 @@ export async function getRequests(limit = 50, signal?: AbortSignal): Promise<Rev
     .filter((item): item is ReviewRequest => Boolean(item));
 }
 
+export interface ReviewRequestFieldOption {
+  value: string;
+  label: string;
+}
+
+export interface ReviewRequestField {
+  /** Exact schema field name, including camelCase such as `byArtist`. */
+  name: string;
+  label: string;
+  type: string;
+  multiline: boolean;
+  required: boolean;
+  options: ReviewRequestFieldOption[];
+}
+
+export interface ReviewRequestFields {
+  schema: string;
+  fields: ReviewRequestField[];
+  count: number;
+}
+
+function normalizeReviewRequestFields(payload: unknown, fallbackSchema: string): ReviewRequestFields | null {
+  const root = asRecord(payload);
+  const schema = asString(root.schema ?? root.schema_key, fallbackSchema);
+  const rawFields = Array.isArray(root.fields) ? root.fields : [];
+  const fields = rawFields
+    .map((raw): ReviewRequestField | null => {
+      const record = asRecord(raw);
+      const name = asString(record.name ?? record.key);
+      if (!name) return null;
+      const options = (Array.isArray(record.options) ? record.options : [])
+        .map((rawOption) => {
+          const option = asRecord(rawOption);
+          const value = asString(option.value ?? option.key);
+          return { value, label: asString(option.label, value) };
+        })
+        .filter((option) => Boolean(option.value));
+      return {
+        name,
+        label: asString(record.label, name),
+        type: asString(record.type, 'text'),
+        multiline: Boolean(record.multiline),
+        required: Boolean(record.required),
+        options,
+      };
+    })
+    .filter((field): field is ReviewRequestField => Boolean(field));
+
+  if (!fields.length) return null;
+  return { schema, fields, count: fields.length };
+}
+
+/** Schema-specific request fields. Old companion servers return null. */
+export async function getReviewRequestFields(
+  schema: string,
+  signal?: AbortSignal,
+): Promise<ReviewRequestFields | null> {
+  if (!schema) return null;
+  try {
+    const payload = await requestData<unknown>({
+      path: `${APP_NS}/app/review-request-fields`,
+      query: { schema },
+      signal,
+    });
+    return normalizeReviewRequestFields(payload, schema);
+  } catch {
+    return null;
+  }
+}
+
 export interface ReviewRequestDraft {
   schema: string;
   title: string;
   note?: string;
   referenceUrl?: string;
+  fields?: Record<string, string>;
 }
 
 export async function createReviewRequest(draft: ReviewRequestDraft): Promise<{
@@ -828,6 +899,7 @@ export async function createReviewRequest(draft: ReviewRequestDraft): Promise<{
   message: string;
   status: string;
 }> {
+  const fields = draft.fields && Object.keys(draft.fields).length ? draft.fields : undefined;
   const payload = await requestData<unknown>({
     path: `${APP_NS}/app/request-review`,
     method: 'POST',
@@ -837,6 +909,7 @@ export async function createReviewRequest(draft: ReviewRequestDraft): Promise<{
       title: draft.title,
       note: draft.note,
       reference_url: draft.referenceUrl,
+      fields,
     },
   });
   const root = asRecord(payload);

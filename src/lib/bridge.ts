@@ -41,18 +41,6 @@ export interface BridgeMessage {
   [key: string]: unknown;
 }
 
-interface Collection<T> {
-  items?: T[];
-  messages?: T[];
-  nextCursor?: string;
-  hasMore?: boolean;
-  page?: number;
-  total?: number;
-  totalPages?: number;
-  source?: string;
-  threadId?: number;
-}
-
 export interface BridgeThreadPage {
   threads: BridgeThread[];
   nextCursor?: string;
@@ -242,7 +230,7 @@ export async function getBridgeThreads({
   perPage?: number;
   signal?: AbortSignal;
 } = {}): Promise<BridgeThreadPage> {
-  const payload = await requestData<Collection<BridgeThread>>({
+  const payload = await requestData<unknown>({
     path: `${NS}/messages/threads`,
     baseUrl: GISTWHEEL_API_ROOT,
     authStrategy: 'bridge',
@@ -250,12 +238,43 @@ export async function getBridgeThreads({
     auth: true,
     signal,
   });
+  const root = recordOf(payload) ?? {};
+  const rawThreads = Array.isArray(root.items) ? root.items : [];
   return {
-    threads: payload.items ?? [],
-    nextCursor: payload.nextCursor,
-    hasMore: Boolean(payload.hasMore),
-    page: payload.page,
-    total: payload.total,
+    threads: rawThreads
+      .map((item) => normalizeBridgeThread(item))
+      .filter((thread): thread is BridgeThread => Boolean(thread)),
+    nextCursor: stringValue(root.nextCursor),
+    hasMore: Boolean(root.hasMore),
+    page: asPageNumber(root.page, 1),
+    total: asPageNumber(root.total),
+  };
+}
+
+/** Converts one loose thread row into the app contract, or drops malformed rows. */
+export function normalizeBridgeThread(raw: unknown): BridgeThread | null {
+  const record = recordOf(raw);
+  if (!record) return null;
+
+  const id = idValue(firstDefined(record, ['id', 'thread_id', 'conversation_id']));
+  const numericId = typeof id === 'number' ? id : Number(id);
+  if (!Number.isFinite(numericId) || numericId <= 0) return null;
+
+  const rawParticipants = firstDefined(record, ['participants', 'members', 'users']);
+  const participants = Array.isArray(rawParticipants)
+    ? rawParticipants
+        .map((person) => normalizeBridgeMember(person))
+        .filter((person): person is BridgeMember => Boolean(person))
+    : [];
+
+  return {
+    ...record,
+    id: numericId,
+    title: stringValue(firstDefined(record, ['title', 'subject', 'name'])) ?? '',
+    preview: stringValue(firstDefined(record, ['preview', 'excerpt', 'last_message', 'lastMessage'])) ?? '',
+    lastActivity: stringValue(firstDefined(record, ['lastActivity', 'last_activity', 'updatedAt', 'updated_at'])) ?? '',
+    unreadCount: asPageNumber(firstDefined(record, ['unreadCount', 'unread_count'])),
+    participants,
   };
 }
 
@@ -267,7 +286,7 @@ export async function getBridgeThread(
     signal,
   }: { before?: string | number; perPage?: number; signal?: AbortSignal } = {},
 ): Promise<BridgeMessagePage> {
-  const payload = await requestData<Collection<BridgeMessage>>({
+  const payload = await requestData<unknown>({
     path: `${NS}/messages/threads/${id}`,
     baseUrl: GISTWHEEL_API_ROOT,
     authStrategy: 'bridge',
@@ -275,10 +294,11 @@ export async function getBridgeThread(
     auth: true,
     signal,
   });
+  const root = recordOf(payload) ?? {};
   return {
-    messages: normalizeBridgeMessages(payload as unknown),
-    nextCursor: payload.nextCursor,
-    hasMore: Boolean(payload.hasMore),
+    messages: normalizeBridgeMessages(payload),
+    nextCursor: stringValue(root.nextCursor),
+    hasMore: Boolean(root.hasMore),
   };
 }
 
@@ -348,20 +368,8 @@ export function normalizeBridgeMessage(
   if (!text && recordId === undefined) return null;
   const id = explicitId ?? fallbackKey(text?.plain);
 
-  const authorRecord = recordOf(firstDefined(record, AUTHOR_PATHS));
   const senderId = idValue(firstDefined(record, SENDER_ID_PATHS));
-  const author: BridgeMember = { ...(authorRecord ?? {}) };
-  const displayName = stringValue(
-    authorRecord ? firstDefined(authorRecord, ['displayName', 'display_name', 'name', 'username']) : undefined,
-  );
-  const avatarUrl = stringValue(
-    authorRecord ? firstDefined(authorRecord, ['avatarUrl', 'avatar_url', 'avatar']) : undefined,
-  );
-  if (displayName) {
-    author.displayName = displayName;
-    if (!author.name) author.name = displayName;
-  }
-  if (avatarUrl) author.avatarUrl = avatarUrl;
+  const author = normalizeBridgeMember(firstDefined(record, AUTHOR_PATHS)) ?? {};
   if (senderId !== undefined && author.id === undefined) author.id = senderId;
 
   const viewerRecord =
@@ -479,6 +487,38 @@ function recordOf(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
+function normalizeBridgeMember(raw: unknown): BridgeMember | null {
+  const record = recordOf(raw);
+  if (!record) return null;
+
+  const member: BridgeMember = { ...record };
+  const id = idValue(firstDefined(record, ['id', 'user_id', 'sender_id', 'member_id', 'author_id']));
+  const displayName = stringValue(
+    firstDefined(record, ['displayName', 'display_name', 'name', 'username']),
+  );
+  const avatarUrl = stringValue(
+    firstDefined(record, ['avatarUrl', 'avatar_url', 'avatar', 'image']),
+  );
+  if (id !== undefined) member.id = id;
+  if (displayName) {
+    member.displayName = displayName;
+    if (!member.name) member.name = displayName;
+  }
+  if (avatarUrl) member.avatarUrl = avatarUrl;
+  return member;
+}
+
+function asPageNumber(value: unknown, fallback = 0): number {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : fallback;
+  }
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? Math.max(0, Math.trunc(parsed)) : fallback;
+  }
+  return fallback;
+}
+
 function stringValue(value: unknown): string | undefined {
   if (typeof value === 'string') return value;
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
@@ -525,7 +565,8 @@ function escapeHtml(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
-function fallbackKey(text?: string): string {
+function fallbackKey(value: unknown): string {
+  const text = stringValue(value) ?? '';
   if (!text) return `local-${Date.now().toString(36)}`;
   let hash = 0;
   for (let index = 0; index < text.length; index += 1) {

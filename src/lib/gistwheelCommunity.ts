@@ -411,7 +411,7 @@ export async function createCommunityTopic(input: {
     },
   });
   const root = record(payload);
-  return normalizeCommunityTopic(first(root, ['topic', 'post', 'data']) ?? payload);
+  return normalizeCommunityTopic(first(root, ['topic', 'post', 'data', 'item']) ?? payload);
 }
 
 export async function replyToCommunityTopic(
@@ -430,7 +430,7 @@ export async function replyToCommunityTopic(
     },
   });
   const root = record(payload);
-  const topic = normalizeCommunityTopic(first(root, ['reply', 'topic', 'data']) ?? payload);
+  const topic = normalizeCommunityTopic(first(root, ['reply', 'topic', 'data', 'item']) ?? payload);
   if (!topic) return undefined;
   return { ...topic, topicId, parentId: input.parentId };
 }

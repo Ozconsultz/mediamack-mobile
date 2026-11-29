@@ -48,5 +48,6 @@ export const QUERY_KEYS = {
   gistwheelTopicReplies: 'gistwheel-topic-replies',
   communityLeaders: 'community-leaders',
   reviewForm: 'review-form',
+  reviewRequestFields: 'review-request-fields',
   viewerState: 'review-viewer-state',
 } as const;

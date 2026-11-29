@@ -101,8 +101,9 @@ export default function MessageThreadScreen() {
 
   // Normalize defensively: upstream MVS fields and bridge normalizers vary.
   const normalized = useMemo(() => {
-    const newestFirst = (messages.data?.pages ?? [])
-      .flatMap((page) => page.messages)
+    const pages = messages.data?.pages;
+    const newestFirst = (Array.isArray(pages) ? pages : [])
+      .flatMap((page) => (Array.isArray(page?.messages) ? page.messages : []))
       .map((raw, index) => normalizeBridgeMessage(raw, currentUserId, `thread-${id}-${index}`))
       .filter((message): message is BridgeMessage => Boolean(message));
     // MVS returns newest-first pages. Chat views read oldest-to-newest.
@@ -132,11 +133,17 @@ export default function MessageThreadScreen() {
         if (!current) {
           return { pages: [{ messages: [optimistic], hasMore: false }], pageParams: [] };
         }
-        const [first, ...rest] = current.pages;
+        const pages = Array.isArray(current.pages) ? current.pages : [];
+        const [first, ...rest] = pages;
+        const firstMessages = first && Array.isArray(first.messages) ? first.messages : [];
         return {
           ...current,
           pages: [
-            { ...first, messages: [optimistic, ...(first.messages ?? [])] },
+            {
+              ...(first ?? {}),
+              messages: [optimistic, ...firstMessages],
+              hasMore: Boolean(first?.hasMore),
+            },
             ...rest,
           ],
         };
@@ -307,14 +314,18 @@ export default function MessageThreadScreen() {
 }
 
 function buildThreadRows(
-  messages: BridgeMessage[],
+  messages: unknown,
   currentUserId?: number | string | null,
 ): ThreadRow[] {
   const rows: ThreadRow[] = [];
   let lastDay = '';
   let previous: { mine: boolean; sender: string; at: number } | null = null;
+  const safeMessages = Array.isArray(messages) ? messages : [];
 
-  messages.forEach((message, index) => {
+  safeMessages.forEach((raw, index) => {
+    const message = normalizeBridgeMessage(raw, currentUserId, `row-${index}`);
+    if (!message) return;
+
     const at = parseTime(message.createdAt);
     const day = at ? localDayKey(at) : 'unknown';
     if (day !== lastDay) {
@@ -324,12 +335,10 @@ function buildThreadRows(
     }
 
     const mine = isMineMessage(message, currentUserId);
-    const senderId = String(
-      message.author?.id ??
-        (message as { sender_id?: unknown }).sender_id ??
-        (message as { senderId?: unknown }).senderId ??
-        'unknown',
-    );
+    const author = asRecord(message.author);
+    const senderId =
+      readText(author.id ?? (message as { sender_id?: unknown }).sender_id ?? (message as { senderId?: unknown }).senderId) ||
+      'unknown';
     const grouped =
       previous !== null &&
       previous.mine === mine &&
@@ -342,7 +351,7 @@ function buildThreadRows(
       id: `message-${String(message.id)}-${index}`,
       message,
       mine,
-      name: mine ? 'You' : message.author?.displayName || message.author?.name || 'Member',
+      name: mine ? 'You' : readText(author.displayName) || readText(author.name) || 'Member',
       grouped,
     });
     previous = { mine, sender: senderId, at };
@@ -351,9 +360,26 @@ function buildThreadRows(
   return rows;
 }
 
-function parseTime(value?: string): number {
-  if (!value) return 0;
-  const date = new Date(value);
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function readText(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  const record = asRecord(value);
+  for (const key of ['rendered', 'text', 'value']) {
+    if (typeof record[key] === 'string') return record[key] as string;
+  }
+  return '';
+}
+
+function parseTime(value?: unknown): number {
+  const text = readText(value);
+  if (!text) return 0;
+  const date = new Date(text);
   return Number.isNaN(date.getTime()) ? 0 : date.getTime();
 }
 
@@ -382,11 +408,14 @@ function removePendingMessage(
   pendingId: string,
 ): MessagePages | undefined {
   if (!data) return data;
+  const pages = Array.isArray(data.pages) ? data.pages : [];
   return {
     ...data,
-    pages: data.pages.map((page) => ({
+    pages: pages.map((page) => ({
       ...page,
-      messages: (page.messages ?? []).filter((message) => String(message.id) !== pendingId),
+      messages: (Array.isArray(page.messages) ? page.messages : []).filter(
+        (message) => String(message?.id) !== pendingId,
+      ),
     })),
   };
 }
@@ -417,17 +446,20 @@ function MessageBubble({
 }) {
   const theme = useAppTheme();
   const styles = makeStyles(theme);
+  const author = asRecord(message.author);
   const text =
     messageText(message) ||
-    stripHtml(typeof message.contentHtml === 'string' ? message.contentHtml : '') ||
+    stripHtml(readText(message.contentHtml)) ||
     'Message';
-  const time = parseTime(message.createdAt)
-    ? new Date(message.createdAt as string).toLocaleTimeString(undefined, {
+  const createdAt = readText(message.createdAt);
+  const time = parseTime(createdAt)
+    ? new Date(createdAt).toLocaleTimeString(undefined, {
         hour: 'numeric',
         minute: '2-digit',
       })
     : '';
   const pending = Boolean((message as { pending?: boolean }).pending);
+  const avatarUri = readText(author.avatarUrl) || undefined;
 
   return (
     <View
@@ -438,7 +470,7 @@ function MessageBubble({
         pending ? styles.pendingRow : null,
       ]}
     >
-      {!mine && !grouped ? <Avatar name={name} uri={message.author?.avatarUrl} size={28} /> : null}
+      {!mine && !grouped ? <Avatar name={name} uri={avatarUri} size={28} /> : null}
       {!mine && grouped ? <View style={styles.avatarSpacer} /> : null}
       <View style={[styles.bubble, mine ? styles.mineBubble : null]}>
         {!mine && !grouped ? <Text style={styles.sender}>{name}</Text> : null}
