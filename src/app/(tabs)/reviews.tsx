@@ -62,7 +62,8 @@ export default function ReviewsScreen() {
       }
     },
     initialPageParam: 1,
-    getNextPageParam: (last) => (last.page < last.totalPages ? last.page + 1 : undefined),
+    getNextPageParam: (last) =>
+      last && last.page < last.totalPages ? last.page + 1 : undefined,
   });
 
   const feedItems = useMemo(

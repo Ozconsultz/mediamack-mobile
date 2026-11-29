@@ -2,9 +2,16 @@
 
 ![Mediamack banner](assets/banner.png)
 
-A WebView-free native Expo/React Native client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). Version **1.4.7** follows up v1.4.6 with broader `length`-crash hardening, display-name fallbacks, composer drafts, saved filters/chips and native share actions. Google/LinkedIn sign-in continues to reuse the website's already-registered OAuth callback, and bridge SSO tokens remain signed and stored separately.
+A WebView-free native Expo/React Native client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). Version **1.4.8** follows up v1.4.7 with a persisted-query-cache fix for the remaining Messages `length` crash, plus broader cache/draft hardening. Google/LinkedIn sign-in continues to reuse the website's already-registered OAuth callback, and bridge SSO tokens remain signed and stored separately.
 
 The app is built for **direct APK distribution** from the website and third-party stores. Releases are published on GitHub and the app checks the GitHub Releases API for updates at launch.
+
+## v1.4.8 changelog
+
+- Fixed the remaining `CANNOT READ PROPERTY 'LENGTH' OF UNDEFINED` crash in Messages: stale persisted TanStack Query entries are now validated on restore, malformed infinite-query payloads are discarded, and the query cache buster is advanced so pre-1.4.8 caches cannot reach the observer.
+- Hardened every infinite-query `getNextPageParam` callback against missing page objects, and made Gistwheel feed flattening array-safe.
+- Normalized persisted JSON/drafts so a stored `null` can no longer break preferences or composer restore.
+- No server changes: companion `1.5.2` and bridge `0.4.1` remain compatible. Older servers still degrade gracefully.
 
 ## v1.4.7 changelog
 
@@ -41,7 +48,7 @@ The app is built for **direct APK distribution** from the website and third-part
 - Hardened external URLs: only absolute plain `http(s)` links open in the platform browser; custom schemes, relative URLs, control characters and userinfo URLs are rejected.
 - Requires companion plugin **1.5.0** and private bridge plugin **0.3.0** for the new server features. Older servers degrade gracefully; all new parity fields are optional.
 
-## What is actually in v1.4.7
+## What is actually in v1.4.8
 
 | Feature | Where to see it | What must be live |
 | --- | --- | --- |
@@ -162,9 +169,9 @@ Push notifications are only registered when the companion plugin is detected. Ex
 
 ## Releasing an APK
 
-1. Bump `version` in `app.json` and `package.json`, and increment `android.versionCode` in `app.json` (v1.4.7 uses `versionCode: 15`).
+1. Bump `version` in `app.json` and `package.json`, and increment `android.versionCode` in `app.json` (v1.4.8 uses `versionCode: 16`).
 2. Run `npx tsc --noEmit` and `npx expo export --platform android --output-dir dist`.
-3. Commit and push a tag: `git tag v1.4.7 && git push origin v1.4.7`.
+3. Commit and push a tag: `git tag v1.4.8 && git push origin v1.4.8`.
 4. `build-apk.yml` builds a signed ARM-only APK locally on GitHub Actions with EAS-managed credentials and attaches it to the GitHub release.
 5. If a tag already exists but the release asset is missing, run the workflow manually from `main`; it reads the version from `package.json` and attaches the APK to the matching release tag.
 

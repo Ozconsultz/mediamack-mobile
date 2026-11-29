@@ -11,6 +11,7 @@ import { GistwheelArticleCard } from '@/components/GistwheelArticleCard';
 import { Button, EmptyState, ErrorState, LoadingState } from '@/components/ui';
 import { QUERY_KEYS } from '@/config';
 import { openExternalUrl, safeWebUrl } from '@/lib/browser';
+import { asArray } from '@/lib/guards';
 import { getGistwheelArticles, resolveGistwheelArticleRoute } from '@/lib/gistwheelArticles';
 import {
   GISTWHEEL_SITE_URL,
@@ -41,10 +42,12 @@ export default function GistwheelScreen() {
         signal,
       }),
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (lastPage) => lastPage.nextCursor,
+    getNextPageParam: (lastPage) => lastPage?.nextCursor,
   });
 
-  const items = feed.data?.pages.flatMap((page) => page.items) ?? [];
+  const items = asArray<{ items?: GistwheelFeedItem[] }>(feed.data?.pages).flatMap((page) =>
+    asArray<GistwheelFeedItem>(page?.items),
+  );
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>

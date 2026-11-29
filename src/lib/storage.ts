@@ -113,7 +113,8 @@ export function getDraft(key: string): string {
 export function getJsonDraft<T>(key: string, fallback: T): T {
   try {
     const raw = getDraft(key);
-    return raw ? (JSON.parse(raw) as T) : fallback;
+    if (!raw) return fallback;
+    return (JSON.parse(raw) as T | null) ?? fallback;
   } catch {
     return fallback;
   }
@@ -179,7 +180,8 @@ export async function resetLocalData(): Promise<void> {
 function readJsonSync<T>(key: string, fallback: T): T {
   try {
     const raw = mmkv.getString(key);
-    return raw ? (JSON.parse(raw) as T) : fallback;
+    if (!raw) return fallback;
+    return (JSON.parse(raw) as T | null) ?? fallback;
   } catch {
     return fallback;
   }
@@ -188,7 +190,8 @@ function readJsonSync<T>(key: string, fallback: T): T {
 async function readJson<T>(key: string): Promise<T | null> {
   try {
     const raw = mmkv.getString(key);
-    return raw ? (JSON.parse(raw) as T) : null;
+    if (!raw) return null;
+    return (JSON.parse(raw) as T | null) ?? null;
   } catch {
     return null;
   }

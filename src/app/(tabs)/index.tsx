@@ -68,7 +68,8 @@ export default function HomeScreen() {
       }
     },
     initialPageParam: 1,
-    getNextPageParam: (last) => (last.page < last.totalPages ? last.page + 1 : undefined),
+    getNextPageParam: (last) =>
+      last && last.page < last.totalPages ? last.page + 1 : undefined,
   });
 
   const leaders = useQuery({

@@ -114,7 +114,7 @@ export default function MessageThreadScreen() {
     queryFn: ({ pageParam, signal }) =>
       getBridgeThread(id, { before: pageParam as string | undefined, perPage: 30, signal }),
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (last) => (last.hasMore && last.nextCursor ? last.nextCursor : undefined),
+    getNextPageParam: (last) => (last?.hasMore && last.nextCursor ? last.nextCursor : undefined),
     enabled: bridgeState === 'ready' && id > 0,
     staleTime: 30 * 1000,
   });

@@ -33,6 +33,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
           persistOptions={{
             persister: mmkvPersister,
             maxAge: ONE_WEEK,
+            // Invalidates pre-1.4.8 caches that may contain malformed infinite
+            // query payloads; the sanitizer in mmkvPersister handles new ones.
+            buster: 'mediamack-query-v2',
             dehydrateOptions: {
               shouldDehydrateQuery: (query) => query.state.status === 'success',
             },
