@@ -22,6 +22,15 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Setup Expo and EAS
         uses: expo/expo-github-action@v8
         with:
@@ -32,27 +41,53 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build signed APK
+      - name: Resolve app version
         run: |
-          eas build --platform android --profile production --non-interactive --json > "$RUNNER_TEMP/eas-build.json"
-          APK_URL="$(jq -r '.[0].artifacts.applicationArchiveUrl // .[0].artifacts.buildUrl // empty' "$RUNNER_TEMP/eas-build.json")"
-          if [ -z "$APK_URL" ]; then
-            echo "EAS build did not return an APK URL"
-            cat "$RUNNER_TEMP/eas-build.json"
-            exit 1
+          set -euo pipefail
+          if [[ "${GITHUB_REF_NAME}" == v* ]]; then
+            APP_VERSION="${GITHUB_REF_NAME#v}"
+          else
+            APP_VERSION="$(node -p "require('./package.json').version")"
           fi
-          curl -L --fail --retry 3 -o "mediamack-${GITHUB_REF_NAME}.apk" "$APK_URL"
-          file "mediamack-${GITHUB_REF_NAME}.apk"
+          echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
+          echo "APK_NAME=mediamack-v${APP_VERSION}.apk" >> "$GITHUB_ENV"
+
+      - name: Build signed APK locally
+        run: |
+          set -euo pipefail
+          ARTIFACTS_DIR="$RUNNER_TEMP/eas-artifacts"
+          mkdir -p "$ARTIFACTS_DIR"
+          EAS_LOCAL_BUILD_ARTIFACTS_DIR="$ARTIFACTS_DIR" \
+            eas build \
+              --platform android \
+              --profile production \
+              --local \
+              --non-interactive \
+              --output "$GITHUB_WORKSPACE/$APK_NAME"
+
+          if [ ! -f "$APK_NAME" ]; then
+            APK_PATH="$(find "$ARTIFACTS_DIR" -type f -name '*.apk' -print -quit)"
+            if [ -z "$APK_PATH" ]; then
+              echo "Local EAS build did not produce an APK"
+              find "$ARTIFACTS_DIR" -maxdepth 3 -type f -print || true
+              exit 1
+            fi
+            cp "$APK_PATH" "$APK_NAME"
+          fi
+
+          file "$APK_NAME"
+          sha256sum "$APK_NAME"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: mediamack-apk
-          path: mediamack-*.apk
+          path: ${{ env.APK_NAME }}
 
       - name: Attach APK to GitHub release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: mediamack-*.apk
+          tag_name: v${{ env.APP_VERSION }}
+          name: v${{ env.APP_VERSION }}
+          files: ${{ env.APK_NAME }}
           generate_release_notes: true

@@ -77,7 +77,7 @@ The app is built for **direct APK distribution** from the website and third-part
 | Ads | Disabled; no AdMob/AdSense SDK, no ad components and no WebView ad embeds |
 | Push | `expo-notifications` + Expo Push Service; registration requires the companion plugin |
 | Media | `expo-image-picker` → WordPress media library; gated by upload permission |
-| Builds | EAS Build, GitHub Actions, signed ARM-only APK attached to each GitHub release |
+| Builds | EAS local builds on GitHub Actions, signed ARM-only APK attached to each GitHub release |
 
 ## Local setup
 
@@ -158,14 +158,15 @@ Ads are disabled in current releases. The AdMob SDK and ad-native module were re
 
 ## Push notification credentials
 
-Push notifications are only registered when the companion plugin is detected. Expo Push Service also requires an EAS project (`eas init`), and EAS manages Android/FCM credentials for cloud builds. Tokens stay on Mediamack; the Gistwheel bridge sends signed server-to-server relay requests to `/mediamack/v1/push/relay`, which targets the linked user's Expo token. The `mvs_message_sent` hook covers every new private message, including messages sent from the website. Verify both publish notifications and cross-site message notifications on a physical device. The existing OneSignal web-push plugin on the site is untouched.
+Push notifications are only registered when the companion plugin is detected. Expo Push Service also requires an EAS project (`eas init`), and EAS manages Android/FCM credentials for both cloud and local builds. Tokens stay on Mediamack; the Gistwheel bridge sends signed server-to-server relay requests to `/mediamack/v1/push/relay`, which targets the linked user's Expo token. The `mvs_message_sent` hook covers every new private message, including messages sent from the website. Verify both publish notifications and cross-site message notifications on a physical device. The existing OneSignal web-push plugin on the site is untouched.
 
 ## Releasing an APK
 
 1. Bump `version` in `app.json` and `package.json`, and increment `android.versionCode` in `app.json` (v1.4.7 uses `versionCode: 15`).
 2. Run `npx tsc --noEmit` and `npx expo export --platform android --output-dir dist`.
 3. Commit and push a tag: `git tag v1.4.7 && git push origin v1.4.7`.
-4. `build-apk.yml` builds a signed ARM-only APK with EAS and attaches it to the GitHub release.
+4. `build-apk.yml` builds a signed ARM-only APK locally on GitHub Actions with EAS-managed credentials and attaches it to the GitHub release.
+5. If a tag already exists but the release asset is missing, run the workflow manually from `main`; it reads the version from `package.json` and attaches the APK to the matching release tag.
 
 Repository secrets required:
 
