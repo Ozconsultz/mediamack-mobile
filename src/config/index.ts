@@ -41,6 +41,11 @@ export const QUERY_KEYS = {
   bookmarks: 'bookmarks',
   gistwheelFeed: 'gistwheel-feed',
   gistwheelArticles: 'gistwheel-articles',
+  gistwheelSpaces: 'gistwheel-spaces',
+  gistwheelSpaceTopics: 'gistwheel-space-topics',
+  gistwheelTopic: 'gistwheel-topic',
+  gistwheelTopicReplies: 'gistwheel-topic-replies',
+  communityLeaders: 'community-leaders',
   reviewForm: 'review-form',
   viewerState: 'review-viewer-state',
 } as const;

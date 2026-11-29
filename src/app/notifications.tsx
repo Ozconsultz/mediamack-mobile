@@ -4,18 +4,30 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { FlashList } from '@shopify/flash-list';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Pressable } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { AppHeader } from '@/components/AppHeader';
 import { EmptyState } from '@/components/ui';
-import { openExternalUrl } from '@/lib/browser';
+import { openExternalUrl, safeWebUrl } from '@/lib/browser';
 import { formatDate } from '@/lib/html';
+import { internalNotificationRoute } from '@/lib/notifications';
 import { getNotifications, markNotificationsRead, type StoredNotification } from '@/lib/storage';
 import { spacing, useAppTheme } from '@/theme';
 
 export default function NotificationsScreen() {
   const theme = useAppTheme();
+  const router = useRouter();
   const [items, setItems] = useState<StoredNotification[]>([]);
   const styles = makeStyles(theme);
+
+  const open = (url?: string) => {
+    if (!url) return;
+    const internal = internalNotificationRoute(url);
+    if (internal) {
+      router.push(internal as Parameters<typeof router.push>[0]);
+      return;
+    }
+    if (safeWebUrl(url)) void openExternalUrl(url);
+  };
 
   useFocusEffect(
     useCallback(() => {
@@ -31,9 +43,7 @@ export default function NotificationsScreen() {
         renderItem={({ item }) => (
           <Pressable
             style={styles.item}
-            onPress={() => {
-              if (item.url) void openExternalUrl(item.url);
-            }}
+            onPress={() => open(item.url)}
           >
             <View style={styles.icon}>
               <Ionicons name="notifications" size={18} color={theme.primary} />

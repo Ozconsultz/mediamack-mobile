@@ -8,7 +8,11 @@ import { UpdatePrompt } from '@/components/UpdatePrompt';
 import { AppProviders } from '@/providers/AppProviders';
 import { publishAuthCallbackUrl } from '@/lib/authCallback';
 import { openExternalUrl, safeWebUrl } from '@/lib/browser';
-import { startNotificationListeners } from '@/lib/notifications';
+import {
+  getInitialNotificationUrl,
+  internalNotificationRoute,
+  startNotificationListeners,
+} from '@/lib/notifications';
 import { useAppTheme } from '@/theme';
 
 function RootNavigator() {
@@ -29,16 +33,19 @@ function RootNavigator() {
   }, []);
 
   useEffect(() => {
-    return startNotificationListeners((url) => {
+    const routeNotification = (url?: string) => {
       if (!url) return;
-      if (safeWebUrl(url)) {
-        void openExternalUrl(url);
-      } else if (url.startsWith('/')) {
-        router.push(url as Parameters<typeof router.push>[0]);
-      } else {
-        void Linking.openURL(url);
+      const internal = internalNotificationRoute(url);
+      if (internal) {
+        router.push(internal as Parameters<typeof router.push>[0]);
+        return;
       }
-    });
+      if (safeWebUrl(url)) void openExternalUrl(url);
+    };
+
+    const unsubscribe = startNotificationListeners(routeNotification);
+    void getInitialNotificationUrl().then(routeNotification);
+    return unsubscribe;
   }, [router]);
 
   return (

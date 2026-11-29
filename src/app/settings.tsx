@@ -8,6 +8,7 @@ import { Button, Card } from '@/components/ui';
 import { useSettings } from '@/context/SettingsContext';
 import { useServer } from '@/context/ServerContext';
 import { APP_VERSION } from '@/config';
+import { openNotificationSettings } from '@/lib/notifications';
 import { clearNotifications } from '@/lib/storage';
 import { useUpdate } from '@/context/UpdateContext';
 import { spacing, useAppTheme } from '@/theme';
@@ -73,6 +74,13 @@ export default function SettingsScreen() {
             disabled={!capabilities.push}
             onChange={(value) => void update({ notificationsEnabled: value })}
           />
+          {capabilities.push && settings.notificationsEnabled ? (
+            <Button
+              title="Open notification settings"
+              variant="ghost"
+              onPress={() => void openNotificationSettings()}
+            />
+          ) : null}
           <SettingRow
             icon="cloud-download-outline"
             label="Automatic updates"

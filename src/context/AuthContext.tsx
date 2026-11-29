@@ -38,7 +38,7 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const { capabilities } = useServer();
+  const { capabilities, status: serverStatus } = useServer();
   const [user, setUser] = useState<AppUser | null>(null);
   const [mode, setMode] = useState<AuthMode>('token');
   const [loading, setLoading] = useState(true);
@@ -64,6 +64,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback(
     async (identifier: string, password: string, requestedMode?: AuthMode) => {
+      // Application Password mode is only selectable after a successful site
+      // check. Unknown/failed detection stays in token mode (or fails clearly)
+      // instead of briefly presenting a Basic Auth form.
+      if (!capabilities.tokenAuth && serverStatus !== 'detected') {
+        throw new Error('The site connection could not be verified. Please try again.');
+      }
       const activeMode = requestedMode ?? (capabilities.tokenAuth ? 'token' : 'basic');
       const signedInUser =
         activeMode === 'basic'
@@ -73,7 +79,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setMode(activeMode);
       if (activeMode === 'token') void upgradeBridgeSession();
     },
-    [capabilities.tokenAuth],
+    [capabilities.tokenAuth, serverStatus],
   );
 
   const signInWithProvider = useCallback(

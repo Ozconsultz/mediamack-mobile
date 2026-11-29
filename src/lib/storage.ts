@@ -1,4 +1,5 @@
 import { mmkv } from './mmkv';
+import type { ServerCapabilities } from './server';
 import { clearTokens } from './token';
 
 export const STORAGE_KEYS = {
@@ -6,6 +7,7 @@ export const STORAGE_KEYS = {
   notifications: 'mediamack.notifications',
   settings: 'mediamack.settings',
   pushToken: 'mediamack.pushToken',
+  serverCapabilities: 'mediamack.serverCapabilities',
   updateState: 'mediamack.updateState',
 } as const;
 
@@ -22,6 +24,33 @@ export interface AppSettings {
   biometricLock: boolean;
   notificationsEnabled: boolean;
   autoUpdateEnabled: boolean;
+}
+
+/** Returns the last successful capability detection, never a failed fallback. */
+export function getCachedServerCapabilities(): ServerCapabilities | undefined {
+  try {
+    const raw = mmkv.getString(STORAGE_KEYS.serverCapabilities);
+    if (!raw) return undefined;
+    const value = JSON.parse(raw) as ServerCapabilities;
+    if (!value || typeof value !== 'object') return undefined;
+    const flags = [
+      'plugin',
+      'applicationPasswords',
+      'tokenAuth',
+      'registration',
+      'pluginUploads',
+      'push',
+    ] as const;
+    if (!flags.every((flag) => typeof value[flag] === 'boolean')) return undefined;
+    return value;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Persists only a successful detection so transient network failures cannot flip login mode. */
+export function saveCachedServerCapabilities(capabilities: ServerCapabilities): void {
+  mmkv.set(STORAGE_KEYS.serverCapabilities, JSON.stringify(capabilities));
 }
 
 export interface UpdateState {

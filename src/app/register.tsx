@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Pressable } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -8,13 +8,14 @@ import { Button, Card } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
 import { useServer } from '@/context/ServerContext';
 import { SITE_URL } from '@/config';
+import { openExternalUrl } from '@/lib/browser';
 import { ApiError } from '@/lib/http';
 import { spacing, useAppTheme } from '@/theme';
 
 export default function RegisterScreen() {
   const router = useRouter();
   const { signUp } = useAuth();
-  const { capabilities, loading: detecting } = useServer();
+  const { capabilities, loading: detecting, status: serverStatus, refresh: refreshServer } = useServer();
   const theme = useAppTheme();
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
@@ -56,10 +57,14 @@ export default function RegisterScreen() {
           <Card>
             <Text style={styles.title}>Sign up on the website</Text>
             <Text style={styles.subtitle}>
-              In-app registration needs the optional mobile plugin, which is not active right now.
-              Create your account on the website, then sign in here with a WordPress application password.
+              {serverStatus === 'detected'
+                ? 'In-app registration needs the optional mobile plugin, which is not active right now. Create your account on the website, then sign in here.'
+                : 'The site connection could not be verified right now. Retry the check, or create your account on the website.'}
             </Text>
-            <Button title="Open sign-up page" onPress={() => void Linking.openURL(`${SITE_URL}/wp-login.php?action=register`)} />
+            {serverStatus !== 'detected' ? (
+              <Button title="Retry site check" variant="secondary" onPress={() => void refreshServer()} />
+            ) : null}
+            <Button title="Open sign-up page" onPress={() => void openExternalUrl(`${SITE_URL}/wp-login.php?action=register`)} />
             <View style={styles.gap} />
             <Button title="Back to sign in" variant="secondary" onPress={() => router.replace('/login')} />
           </Card>

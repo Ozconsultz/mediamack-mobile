@@ -3,6 +3,8 @@ import { stripHtml } from './html';
 import { getPosts } from './wp';
 import type {
   AppReviewFeedItem,
+  CommunityLeader,
+  CommunityLeaders,
   CommunityReviewItem,
   EditorialReviewItem,
   Review,
@@ -24,6 +26,8 @@ import type {
   ReviewReportRecord,
   ReviewRequest,
   ReviewRequestedBy,
+  RequesterLeader,
+  ReviewerLeader,
   ReviewSummary,
   ReviewTargetPost,
   ReviewViewerState,
@@ -519,10 +523,11 @@ export async function getAppReviewFeed(
   page = 1,
   perPage = 10,
   signal?: AbortSignal,
+  schema?: string,
 ): Promise<AppReviewFeedPage> {
   const response = await request<{ items?: unknown[]; total?: number; totalPages?: number }>({
     path: `${APP_NS}/app/reviews`,
-    query: { page, per_page: perPage },
+    query: { page, per_page: perPage, schema },
     signal,
   });
   const pageInfo = pagination(response.headers);
@@ -569,6 +574,77 @@ export async function getFallbackReviewFeed({
     total: (posts?.total ?? 0) + (reviews?.total ?? 0),
     totalPages: Math.max(posts?.totalPages ?? 0, reviews?.totalPages ?? 0),
     source: 'fallback',
+  };
+}
+
+/** Community leader cards from the companion parity endpoint. */
+export async function getCommunityLeaders(signal?: AbortSignal): Promise<CommunityLeaders> {
+  try {
+    const response = await requestData<{
+      reviewers?: unknown[];
+      requesters?: unknown[];
+    }>({
+      path: `${APP_NS}/app/community-leaders`,
+      query: { limit: 5 },
+      signal,
+    });
+    return {
+      reviewers: asArray(response.reviewers)
+        .map(normalizeReviewerLeader)
+        .filter((leader): leader is ReviewerLeader => Boolean(leader)),
+      requesters: asArray(response.requesters)
+        .map(normalizeRequesterLeader)
+        .filter((leader): leader is RequesterLeader => Boolean(leader)),
+    };
+  } catch {
+    // Older companion versions do not expose this additive endpoint.
+    return { reviewers: [], requesters: [] };
+  }
+}
+
+function normalizeLeaderBase(value: unknown): CommunityLeader | undefined {
+  const record = asRecord(value);
+  const userId = asNumber(record.userId ?? record.user_id);
+  if (userId <= 0) return undefined;
+  return {
+    userId,
+    name: asString(record.name ?? record.display_name).trim() || 'Community member',
+    url: asString(record.url ?? record.link),
+    avatar: asString(record.avatar ?? record.avatar_url) || undefined,
+  };
+}
+
+function normalizeReviewerLeader(value: unknown): ReviewerLeader | undefined {
+  const base = normalizeLeaderBase(value);
+  if (!base) return undefined;
+  const record = asRecord(value);
+  return {
+    ...base,
+    reviews: asNumber(record.reviews ?? record.review_count),
+    average: asNumber(record.average ?? record.average_rating),
+    helpful: asNumber(record.helpful ?? record.helpful_count),
+    verified: Boolean(record.verified),
+    badges: asArray(record.badges)
+      .map((badge) => {
+        const item = asRecord(badge);
+        return {
+          label: asString(item.label ?? item.name) || undefined,
+          description: asString(item.description) || undefined,
+          icon: asString(item.icon) || undefined,
+        };
+      })
+      .filter((badge) => Boolean(badge.label || badge.description)),
+  };
+}
+
+function normalizeRequesterLeader(value: unknown): RequesterLeader | undefined {
+  const base = normalizeLeaderBase(value);
+  if (!base) return undefined;
+  const record = asRecord(value);
+  return {
+    ...base,
+    requests: asNumber(record.requests ?? record.request_count),
+    fulfilled: asNumber(record.fulfilled ?? record.fulfilled_count),
   };
 }
 

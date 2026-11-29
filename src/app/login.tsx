@@ -36,7 +36,7 @@ export default function LoginScreen() {
   const params = useLocalSearchParams<{ next?: string }>();
   const router = useRouter();
   const { signIn, completeSession, completeProviderSignIn } = useAuth();
-  const { capabilities, loading: detecting } = useServer();
+  const { capabilities, loading: detecting, status: serverStatus, refresh: refreshServer } = useServer();
   const theme = useAppTheme();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -49,7 +49,12 @@ export default function LoginScreen() {
   const handledRef = useRef(false);
   const activeProviderRef = useRef<OAuthProvider | null>(null);
   const styles = makeStyles(theme);
-  const tokenMode = capabilities.tokenAuth;
+  const detected = serverStatus === 'detected';
+  const canUsePluginLogin = capabilities.tokenAuth;
+  // Last successful capabilities are persisted. Only a confirmed plugin-free
+  // site may show the Application Password form; unknown/failed checks never do.
+  const showCredentials = detected || canUsePluginLogin;
+  const tokenMode = canUsePluginLogin || !detected;
   const next = decode(params.next);
   const remoteAuth = capabilities.config?.auth;
   const providerReady = (provider: UnifiedAuthProvider): boolean => {
@@ -267,52 +272,72 @@ export default function LoginScreen() {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <AppHeader title="Welcome back" subtitle="Sign in to review, save and sync" showBack />
 
-        {!tokenMode && !detecting ? (
+        {!showCredentials ? (
           <View style={styles.note}>
             <Ionicons name="information-circle-outline" size={18} color={theme.primary} />
             <Text style={styles.noteText}>
-              {capabilities.applicationPasswords
-                ? 'Open your WordPress profile, add an Application Password, then paste it below. Your regular site password will not work here.'
-                : 'Application Passwords are disabled on this site. You can still browse and use the full website tab.'}
+              {detecting
+                ? 'Checking how this site supports sign in…'
+                : 'The site connection could not be verified. Social sign-in and browsing still work; retry the check to use password sign-in.'}
             </Text>
+            {!detecting ? (
+              <Button
+                title="Retry site check"
+                variant="secondary"
+                onPress={() => void refreshServer()}
+              />
+            ) : null}
           </View>
-        ) : null}
+        ) : (
+          <>
+            {!tokenMode && detected ? (
+              <View style={styles.note}>
+                <Ionicons name="information-circle-outline" size={18} color={theme.primary} />
+                <Text style={styles.noteText}>
+                  {capabilities.applicationPasswords
+                    ? 'Open your WordPress profile, add an Application Password, then paste it below. Your regular site password will not work here.'
+                    : 'Application Passwords are disabled on this site. You can still browse and use the full website tab.'}
+                </Text>
+              </View>
+            ) : null}
 
-        <Text style={styles.label}>{tokenMode ? 'Username or email' : 'Username'}</Text>
-        <TextInput
-          value={identifier}
-          onChangeText={setIdentifier}
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType={tokenMode ? 'email-address' : 'default'}
-          style={styles.input}
-          placeholder={tokenMode ? 'you@example.com' : 'yourname'}
-          placeholderTextColor={theme.textMuted}
-        />
-        <Text style={styles.label}>{tokenMode ? 'Password' : 'Application password'}</Text>
-        <TextInput
-          value={password}
-          onChangeText={setPassword}
-          secureTextEntry
-          style={styles.input}
-          placeholder={tokenMode ? 'Your password' : 'xxxx xxxx xxxx xxxx'}
-          placeholderTextColor={theme.textMuted}
-        />
+            <Text style={styles.label}>{tokenMode ? 'Username or email' : 'Username'}</Text>
+            <TextInput
+              value={identifier}
+              onChangeText={setIdentifier}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType={tokenMode ? 'email-address' : 'default'}
+              style={styles.input}
+              placeholder={tokenMode ? 'you@example.com' : 'yourname'}
+              placeholderTextColor={theme.textMuted}
+            />
+            <Text style={styles.label}>{tokenMode ? 'Password' : 'Application password'}</Text>
+            <TextInput
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry
+              style={styles.input}
+              placeholder={tokenMode ? 'Your password' : 'xxxx xxxx xxxx xxxx'}
+              placeholderTextColor={theme.textMuted}
+            />
 
-        {!tokenMode ? (
-          <PressableLink
-            label="Create an application password"
-            onPress={() => void openExternalUrl(`${SITE_URL}/wp-admin/profile.php`)}
-            style={styles.link}
-          />
-        ) : null}
+            {!tokenMode && detected ? (
+              <PressableLink
+                label="Create an application password"
+                onPress={() => void openExternalUrl(`${SITE_URL}/wp-admin/profile.php`)}
+                style={styles.link}
+              />
+            ) : null}
 
-        <Button
-          title={detecting ? 'Checking siteâ€¦' : 'Sign in with email'}
-          onPress={submit}
-          loading={busy}
-          disabled={detecting || busy}
-        />
+            <Button
+              title={detecting && !canUsePluginLogin ? 'Checking site…' : 'Sign in with email'}
+              onPress={submit}
+              loading={busy}
+              disabled={detecting && !canUsePluginLogin ? true : busy}
+            />
+          </>
+        )}
 
         {otpReady ? (
           <View style={styles.otpBlock}>
@@ -416,7 +441,7 @@ export default function LoginScreen() {
           </Text>
         ) : null}
 
-        {tokenMode ? (
+        {canUsePluginLogin && showCredentials ? (
           <PressableLink
             label="New here? Create an account"
             onPress={() => router.push('/register')}

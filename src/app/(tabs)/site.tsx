@@ -17,6 +17,7 @@ import {
   getGistwheelFeed,
   type GistwheelFeedItem,
 } from '@/lib/gistwheelFeed';
+import { resolveCommunityTopic } from '@/lib/gistwheelCommunity';
 import { stripHtml } from '@/lib/html';
 import { radius, spacing, useAppTheme } from '@/theme';
 
@@ -80,6 +81,19 @@ export default function GistwheelScreen() {
               </View>
               <View style={styles.heroArt}>
                 <Ionicons name="people-outline" size={30} color="#FFFFFF" />
+              </View>
+            </View>
+
+            <View style={styles.actionRow}>
+              <View style={styles.actionButton}>
+                <Button title="Start a topic" onPress={() => router.push('/community/new')} />
+              </View>
+              <View style={styles.actionButton}>
+                <Button
+                  title="BuddyNext spaces"
+                  variant="secondary"
+                  onPress={() => router.push('/community/spaces')}
+                />
               </View>
             </View>
 
@@ -195,11 +209,45 @@ function FeedCard({ item }: { item: GistwheelFeedItem }) {
   });
   const articleId = routeQuery.data?.id;
 
+  // WP articles win first. Validated Jetonomy topics open natively; anything
+  // else keeps the existing external browser fallback.
+  const topicQuery = useQuery({
+    queryKey: [
+      'gistwheel-topic-route',
+      item.id,
+      meta.post_id ?? null,
+      meta.wp_post_id ?? null,
+      meta.slug ?? null,
+      meta.url ?? null,
+      item.link_url ?? null,
+    ],
+    queryFn: ({ signal }) =>
+      resolveCommunityTopic(
+        {
+          url: meta.url || item.link_url,
+          postId: meta.post_id ?? meta.wp_post_id ?? undefined,
+          slug: meta.slug ?? item.slug,
+        },
+        signal,
+      ),
+    enabled: Boolean(meta.url || item.link_url || meta.post_id || meta.wp_post_id),
+    staleTime: 60 * 60 * 1000,
+    retry: false,
+  });
+  const topicId =
+    topicQuery.data?.canOpenNative !== false ? topicQuery.data?.topicId : undefined;
+
   const pinned = Boolean(item.is_pinned || item.is_announcement);
   const typeLabel = item.type
     ? item.type.charAt(0).toUpperCase() + item.type.slice(1)
     : 'Discussion';
-  const actionLabel = articleId ? 'Read article' : safeUrl ? 'Open discussion' : 'Unavailable';
+  const actionLabel = articleId
+    ? 'Read article'
+    : topicId
+      ? 'Open topic'
+      : safeUrl
+        ? 'Open discussion'
+        : 'Unavailable';
 
   const open = () => {
     if (articleId) {
@@ -209,6 +257,10 @@ function FeedCard({ item }: { item: GistwheelFeedItem }) {
       });
       return;
     }
+    if (topicId) {
+      router.push({ pathname: '/community/topic/[id]', params: { id: String(topicId) } });
+      return;
+    }
     if (safeUrl) void openExternalUrl(safeUrl);
   };
 
@@ -216,7 +268,7 @@ function FeedCard({ item }: { item: GistwheelFeedItem }) {
     <View style={styles.cardWrap}>
       <Pressable
         onPress={open}
-        disabled={!articleId && !safeUrl}
+        disabled={!articleId && !topicId && !safeUrl}
         style={({ pressed }) => [styles.card, pressed ? { opacity: 0.92 } : null]}
         android_ripple={{ color: theme.surfaceAlt }}
         accessibilityRole="button"
@@ -346,6 +398,8 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
       alignItems: 'center',
       justifyContent: 'center',
     },
+    actionRow: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.lg },
+    actionButton: { flex: 1 },
     sectionHeader: {
       flexDirection: 'row',
       alignItems: 'center',

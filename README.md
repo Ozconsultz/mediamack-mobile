@@ -2,25 +2,36 @@
 
 ![Mediamack banner](assets/banner.png)
 
-A WebView-free native Expo/React Native client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). Version **1.4.3** adds editorial/community review parity, validated native article routing, repaired Gistwheel message content, and a substantially smaller ARM-only APK. Google/LinkedIn sign-in continues to reuse the website's already-registered OAuth callback, and bridge SSO tokens remain signed and stored separately.
+A WebView-free native Expo/React Native client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). Version **1.4.4** adds native Gistwheel topics and actions, homepage schema categories and leader cards, message push for all private messages, and hardened login-mode detection. Google/LinkedIn sign-in continues to reuse the website's already-registered OAuth callback, and bridge SSO tokens remain signed and stored separately.
 
 The app is built for **direct APK distribution** from the website and third-party stores. Releases are published on GitHub and the app checks the GitHub Releases API for updates at launch.
 
-## What is actually in v1.4.3
+## v1.4.4 changelog
+
+- Fixed transient login-mode flipping: successful capability detection is cached in MMKV, failed checks retain the last known good result, and Application Password fields only appear after an explicit successful plugin-free detection.
+- Added native Gistwheel topic resolution, space topics, replies, voting, `START A TOPIC`, BuddyNext spaces and website actions. Valid WordPress articles still open natively; non-topic links keep the platform-browser fallback.
+- Added homepage category chips from the site's case-sensitive schema categories and top reviewer/requester cards from the companion plugin.
+- Added message deep links and cold-start tap routing, plus an OS notification settings shortcut. Server-to-server relay notifications now cover all private messages, including messages sent on the website.
+- Hardened external URLs: only absolute plain `http(s)` links open in the platform browser; custom schemes, relative URLs, control characters and userinfo URLs are rejected.
+- Requires companion plugin **1.5.0** and private bridge plugin **0.3.0** for the new server features. Older servers degrade gracefully; all new parity fields are optional.
+
+## What is actually in v1.4.4
 
 | Feature | Where to see it | What must be live |
 | --- | --- | --- |
-| Native Gistwheel articles | **Gistwheel** tab → article/discussion cards; a card opens `/gistwheel/article/[id]` only after its WordPress post ID or slug validates | Public `https://gistwheel.com/wp-json/wp/v2/posts`; genuine discussions still open externally |
+| Native Gistwheel topics | **Gistwheel** tab → validated discussion card → `/community/topic/[id]`; **START A TOPIC** and **BuddyNext spaces** actions | Private bridge `0.3.0` on `gistwheel.com`; bridge token available after sign-in |
+| Native Gistwheel articles | **Gistwheel** tab → article/discussion cards; a card opens `/gistwheel/article/[id]` only after its WordPress post ID or slug validates | Public `https://gistwheel.com/wp-json/wp/v2/posts`; genuine non-topic discussions still open externally |
 | Full review parity | Tap any review in **Reviews** or on a post → `/review/[id]` with editorial verdict, At a Glance, breakdown, PROS/CONS, FAQ, community score, verification badges, requested-by, follow/report and correct criteria scale | Companion plugin `1.4.0+` and Reviews Pro active; older responses degrade gracefully |
+| Schema homepage | **Home** chips (e.g. `Article`, `Book`, `MusicRecording`, `SoftwareApplication`) and top reviewer/requester cards | Companion plugin `1.5.0` for `schemaCategories`, `schemaCards` and `/app/community-leaders`; falls back to the existing feed |
 | Native review form | **Write a review** shows server-defined criteria and submits location, proof URL and media IDs | Companion plugin `1.4.0+` for `/mediamack/v1/app/review-form` |
-| Messages | **Profile → Your account → Messages** → `/messages` and `/messages/[id]` | Bridge plugin `0.2.0` on `gistwheel.com`, `BRIDGE_SECRET` configured on Mediamack, and user signed in |
+| Messages and push | **Profile → Your account → Messages** → `/messages` and `/messages/[id]`; tapping a message notification opens the thread | Companion `1.5.0` with `BRIDGE_SECRET` and bridge `0.3.0` on `gistwheel.com` with the same secret; signed relay target configured on Gistwheel |
 | Email OTP | **Login → Sign in with a one-time code** | Companion plugin `1.1.4+`; reuses Reviews Pro email login when available |
 | Google / LinkedIn | **Login** provider buttons | Companion plugin `1.1.4+`; site credentials already used by Reviews Pro. No provider app registration change is needed |
 | Passkey / Telegram | **Login** handoff buttons | Handoff URL in companion plugin settings or build-time env values; hidden when unavailable |
-| Server-driven config | Login buttons, feature flags and capability detection come from `/mediamack/v1/config` | Companion plugin `1.1.0+` |
+| Server-driven config | Login buttons, feature flags and capability detection come from `/mediamack/v1/config` | Companion plugin `1.1.0+`; failed checks keep the last successful capabilities |
 | Ads | No ad rendering; no AdMob SDK and no ad crash surface | Ads are disabled at runtime; no action needed |
 
-> **Important:** installing a new APK is required for app-side changes. Companion plugin `1.4.0` is required for review parity and the native review form; private bridge plugin `0.2.0` on `gistwheel.com` is required for repaired message content. Older versions keep the old behaviour.
+> **Important:** installing a new APK is required for app-side changes. Companion plugin `1.5.0` is required for schema cards, leader cards and signed push relay; private bridge plugin `0.3.0` on `gistwheel.com` is required for native topics and all-message push. Older versions keep the old behaviour.
 
 ## Architecture
 
@@ -28,9 +39,9 @@ The app is built for **direct APK distribution** from the website and third-part
 | --- | --- |
 | App | Expo SDK 58, React Native 0.88, Expo Router, TypeScript |
 | Data | WordPress REST API (`/wp-json/wp/v2/*`), Gistwheel APIs (`/wp-json/buddynext/v1/*`) and private bridge (`/wp-json/gistwheel-bridge/v1/*`) |
-| Companion plugin | Private repository `Ozconsultz/mediamack-mobile-plugin`, installed as `wp-content/plugins/mediamack-mobile/` |
+| Companion plugin | Public repository `Ozconsultz/mediamack-mobile-plugin`, installed as `wp-content/plugins/mediamack-mobile/` |
 | Mobile bridge plugin | Private repository `Ozconsultz/gistwheel-mobile-bridge`, installed as `wp-content/plugins/gistwheel-mobile-bridge/` |
-| Capability detection | Public `/wp-json/` index plus `/mediamack/v1/config` when the companion plugin is active |
+| Capability detection | Public `/wp-json/` index plus `/mediamack/v1/config` when the companion plugin is active; successful results are cached so transient failures cannot change login mode |
 | Auth | Mediamack bearer tokens, WordPress Application Passwords, bridge SSO tokens, server-side OTP and OAuth exchange |
 | Token storage | `expo-secure-store`; bridge tokens are stored separately from plugin tokens |
 | Offline | TanStack Query cache and app state persisted with MMKV (7-day cache) |
@@ -69,28 +80,29 @@ Google and LinkedIn must **not** be given `mediamack://auth`. The companion plug
 
 ## WordPress setup
 
-### 1. Companion plugin (required for v1.4.3 features)
+### 1. Companion plugin (required for v1.4.4 features)
 
-1. Download `mediamack-mobile-plugin-1.4.0.zip` from the `Ozconsultz/mediamack-mobile-plugin` releases page.
+1. Download `mediamack-mobile-plugin-1.5.0.zip` from the public `Ozconsultz/mediamack-mobile-plugin` releases page.
 2. Upload it via **Plugins → Add New → Upload Plugin** and activate **Mediamack Mobile**.
-3. Open **Settings → Mediamack Mobile**. The **Quick setup** table shows Ready / Action needed for email codes, Google, LinkedIn, bridge, reviews and ads.
+3. Open **Settings → Mediamack Mobile**. The **Quick setup** table shows Ready / Action needed for email codes, Google, LinkedIn, bridge, reviews, push and ads.
 4. Enable **Anyone can register** under **Settings → General** if new users should be created by OTP or social sign-in.
-5. Confirm `https://mediamack.gistwheel.com/wp-json/mediamack/v1/config` returns `features`, `auth` and `ads`.
+5. Confirm `https://mediamack.gistwheel.com/wp-json/mediamack/v1/config` returns `features.push: true`, schema categories/cards, `auth` and `ads`.
 
 The plugin reads social credentials from the same sources the site already uses: `GWR_GOOGLE_CLIENT_ID`, `GWR_GOOGLE_CLIENT_SECRET`, `GWR_LINKEDIN_CLIENT_ID`, `GWR_LINKEDIN_CLIENT_SECRET`, and the `gwr_social_auth_config` filter. It builds an authorization URL with the callback URL already registered by Reviews Pro, so normal website social login is untouched. Secrets are never returned to the app.
 
 Email OTP delegates to the existing Reviews Pro email login when `GWR_Email_Login` is available, so the site’s own email template, challenge expiry and registration policy are reused. The companion endpoint wraps that browser flow in REST and returns a normal Mediamack token session.
 
-### 2. Private bridge plugin (required for messages)
+### 2. Private bridge plugin (required for messages and native topics)
 
-1. Download `gistwheel-mobile-bridge-0.2.0.zip` from `Ozconsultz/gistwheel-mobile-bridge` releases and upload it via **Plugins → Add New → Upload Plugin** on **gistwheel.com**.
-2. Activate it and add `define('BRIDGE_SECRET', '...');` to that site's `wp-config.php` with the same long random value used on Mediamack, or generate the database fallback secret in the bridge settings page.
-3. Confirm `https://gistwheel.com/wp-json/gistwheel-bridge/v1/config` reports `auth.secretConfigured: true`.
-4. Add a GitHub token with read access to the private bridge repository in **Settings → Gistwheel Bridge** so WP Admin can check private updates.
+1. Download `gistwheel-mobile-bridge-0.3.0.zip` from `Ozconsultz/gistwheel-mobile-bridge` releases and upload it via **Plugins → Add New → Upload Plugin** on **gistwheel.com**.
+2. Add `define('BRIDGE_SECRET', '...');` to that site's `wp-config.php` with the same long random constant used on Mediamack. Bridge readiness is based on this constant alone; no database fallback is used for push.
+3. In **Settings → Gistwheel Bridge**, set the Mediamack site URL used for signed push relay (default `https://mediamack.gistwheel.com`).
+4. Confirm `https://gistwheel.com/wp-json/gistwheel-bridge/v1/config` reports `auth.secretConfigured: true` and `features.push: true`.
+5. Add a GitHub token with read access to the private bridge repository in **Settings → Gistwheel Bridge** so WP Admin can check private updates.
 
 After a user signs in, the app calls `/mediamack/v1/auth/bridge-token`. The companion plugin signs an SSO payload server-side and POSTs it to `/wp-json/gistwheel-bridge/v1/auth/sso-exchange` on the configured Gistwheel site (`GISTWHEEL_SITE_URL` or **Settings → Mediamack Mobile → Gistwheel bridge site URL**; default `https://gistwheel.com`). The bridge token is stored separately and sent as `X-Gistwheel-Bridge-Token`; it does not replace the Mediamack bearer token. The bridge never writes to BuddyNext, Jetonomy or WPMediaVerse tables.
 
-### Companion REST endpoints used by v1.4.3
+### Companion REST endpoints used by v1.4.4
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
@@ -100,7 +112,8 @@ After a user signs in, the app calls `/mediamack/v1/auth/bridge-token`. The comp
 | `POST` | `/mediamack/v1/auth/social-start` | Create a server-managed OAuth request using the site's registered callback |
 | `POST` | `/mediamack/v1/auth/social-exchange` | Legacy direct code exchange for older app builds |
 | `POST` | `/mediamack/v1/auth/bridge-token` | Upgrade a plugin session with a bridge token |
-| `GET` | `/mediamack/v1/app/reviews` | Review feed with compact editorial/community parity fields |
+| `GET` | `/mediamack/v1/app/reviews` | Review feed with compact editorial/community parity fields and optional `schema` filter |
+| `GET` | `/mediamack/v1/app/community-leaders` | Top reviewers and requesters for homepage cards |
 | `GET` | `/mediamack/v1/app/reviews/{id}` | Full editorial/community review parity payload |
 | `GET` | `/mediamack/v1/app/review-form` | Server-defined criteria and optional review fields |
 | `GET` | `/mediamack/v1/app/viewer-state` | Follow/report state for a post or review |
@@ -108,28 +121,30 @@ After a user signs in, the app calls `/mediamack/v1/auth/bridge-token`. The comp
 | `POST` | `/mediamack/v1/app/reports` | Submit a report |
 | `GET` | `/mediamack/v1/app/reports` | Current user's reports |
 
-Bridge message routes on `https://gistwheel.com/wp-json`: `GET /gistwheel-bridge/v1/messages/threads`, `GET /gistwheel-bridge/v1/messages/threads/{id}`, `POST /gistwheel-bridge/v1/messages/send`. Threads and messages include non-sensitive `upstreamStatus`/`mappedUserId` diagnostics.
+Companion `POST /mediamack/v1/push/relay` is a signed server-to-server endpoint used by the Gistwheel bridge; the app never calls it and no push tokens or secrets cross sites.
+
+Bridge routes on `https://gistwheel.com/wp-json`: `GET /gistwheel-bridge/v1/messages/threads`, `GET /gistwheel-bridge/v1/messages/threads/{id}`, `POST /gistwheel-bridge/v1/messages/send`, `POST /gistwheel-bridge/v1/topics/resolve`, `GET /gistwheel-bridge/v1/topics/{id}/replies`, plus the existing spaces, topics, reply and vote routes. Threads and messages include non-sensitive `upstreamStatus`/`mappedUserId` diagnostics.
 
 ## Ads
 
-Ads are disabled in v1.4.3. The AdMob SDK and ad-native module were removed after they caused startup crashes; `AdSlot` is intentionally a no-op and no AdSense/WebView scripts are embedded. Adding ad unit IDs alone does not enable ads. If real ads are introduced later, add `react-native-google-mobile-ads` in a dedicated release with test IDs and a full stability pass; never put provider IDs or secrets in this repository.
+Ads are disabled in v1.4.4. The AdMob SDK and ad-native module were removed after they caused startup crashes; `AdSlot` is intentionally a no-op and no AdSense/WebView scripts are embedded. Adding ad unit IDs alone does not enable ads. If real ads are introduced later, add `react-native-google-mobile-ads` in a dedicated release with test IDs and a full stability pass; never put provider IDs or secrets in this repository.
 
 ## Push notification credentials
 
-Push notifications are only registered when the companion plugin is detected. Expo Push Service also requires an EAS project (`eas init`), and EAS manages Android/FCM credentials for cloud builds. After enabling the plugin and building with a real EAS project id, verify that publishing a post delivers a notification. The existing OneSignal web-push plugin on the site is untouched.
+Push notifications are only registered when the companion plugin is detected. Expo Push Service also requires an EAS project (`eas init`), and EAS manages Android/FCM credentials for cloud builds. Tokens stay on Mediamack; the Gistwheel bridge sends signed server-to-server relay requests to `/mediamack/v1/push/relay`, which targets the linked user's Expo token. The `mvs_message_sent` hook covers every new private message, including messages sent from the website. Verify both publish notifications and cross-site message notifications on a physical device. The existing OneSignal web-push plugin on the site is untouched.
 
 ## Releasing an APK
 
-1. Bump `version` in `app.json` and `package.json`, and increment `android.versionCode` in `app.json` (v1.4.3 uses `versionCode: 11`).
+1. Bump `version` in `app.json` and `package.json`, and increment `android.versionCode` in `app.json` (v1.4.4 uses `versionCode: 12`).
 2. Run `npx tsc --noEmit` and `npx expo export --platform android --output-dir dist`.
-3. Commit and push a tag: `git tag v1.4.3 && git push origin v1.4.3`.
+3. Commit and push a tag: `git tag v1.4.4 && git push origin v1.4.4`.
 4. `build-apk.yml` builds a signed ARM-only APK with EAS and attaches it to the GitHub release.
 
 Repository secrets required:
 
 - `EXPO_TOKEN` — from `https://expo.dev/settings/access-tokens`; add it as the GitHub repository secret. Never paste it in chat or commits.
 
-Download the APK from the GitHub release page and host it on the website (for example `https://mediamack.gistwheel.com/downloads/mediamack.apk`) and on third-party stores. Keep the same EAS signing key for every release so sideloaded installs can upgrade without uninstalling.
+Download the APK from the GitHub release page and host it on the website (for example `https://mediamack.gistwheel.com/downloads/mediamack.apk`) and on third-party stores. Keep the same EAS signing key for every release so sideloaded installs can upgrade without uninstalling. The website theme's APK download link is edited manually; this repository does not change the theme.
 
 ## In-app updates
 
@@ -139,12 +154,14 @@ Download the APK from the GitHub release page and host it on the website (for ex
 
 After installing the new plugin and APK, check these in order:
 
-1. `/wp-json/mediamack/v1/config` reports the expected feature flags and `/gistwheel-bridge/v1/config` reports version `0.2.0`.
-2. Login shows **Sign in with a one-time code** when OTP is enabled, and social buttons reflect the site’s configured providers.
-3. **Gistwheel** tab opens validated WordPress posts natively and keeps genuine discussions external.
-4. A review tap opens editorial verdict, At a Glance, breakdown, PROS/CONS, FAQ, community score and verification; criteria show `/5`, not `/1`.
-5. The native review form loads server-defined criteria and accepts proof/location/media fields.
-6. **Profile → Messages** shows non-empty message bubbles and correct sender sides after sign-in.
+1. `/wp-json/mediamack/v1/config` reports schema categories/cards and `features.push: true`; `/gistwheel-bridge/v1/config` reports version `0.3.0` and `features.push: true`.
+2. Login does not briefly flip to an Application Password form during detection; a failed check keeps token mode and offers **Retry site check**.
+3. **Gistwheel** tab opens validated WordPress posts natively, validated Jetonomy topics in `/community/topic/[id]`, and keeps other discussions external. **START A TOPIC** and **BuddyNext spaces** work after sign-in.
+4. **Home** shows schema chips and top reviewer/requester cards, and selecting a case-sensitive schema filters the review feed.
+5. A review tap opens editorial verdict, At a Glance, breakdown, PROS/CONS, FAQ, community score and verification; criteria show `/5`, not `/1`.
+6. The native review form loads server-defined criteria and accepts proof/location/media fields.
+7. **Profile → Messages** shows non-empty message bubbles and correct sender sides after sign-in; tapping a message notification opens the right thread.
+8. A message sent from the website also delivers an app push notification when the recipient has a linked Mediamack account.
 
 ## Useful commands
 

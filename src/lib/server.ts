@@ -26,7 +26,8 @@ export interface RemoteProviderConfig {
 }
 
 export interface RemoteCategory {
-  id: number;
+  /** Numeric WP term IDs and case-sensitive schema keys are both valid. */
+  id: number | string;
   name?: string;
   slug?: string;
   count?: number;
@@ -62,7 +63,18 @@ export interface RemoteAppConfig {
     [key: string]: boolean | string | undefined;
   };
   categories?: RemoteCategory[];
+  /** Case-sensitive review schema categories from the companion plugin. */
+  schemaCategories?: RemoteCategory[];
+  /** First eight schema categories, matching the website homepage cards. */
+  schemaCards?: RemoteCategory[];
   [key: string]: unknown;
+}
+
+export type ServerDetectionStatus = 'detecting' | 'detected' | 'failed';
+
+export interface ServerDetection {
+  capabilities: ServerCapabilities;
+  status: Exclude<ServerDetectionStatus, 'detecting'>;
 }
 
 interface WpApiRoot {
@@ -92,7 +104,7 @@ const FALLBACK: ServerCapabilities = {
 };
 
 /** Reads the public REST index to discover which optional features the site supports. */
-export async function detectServerCapabilities(): Promise<ServerCapabilities> {
+export async function detectServerCapabilities(): Promise<ServerDetection> {
   try {
     const root = await requestData<WpApiRoot>({ path: '/', timeoutMs: 15000 });
     const namespaces = root.namespaces ?? [];
@@ -111,15 +123,20 @@ export async function detectServerCapabilities(): Promise<ServerCapabilities> {
     }
 
     return {
-      plugin,
-      applicationPasswords,
-      tokenAuth: plugin,
-      registration: plugin,
-      pluginUploads: plugin,
-      push: plugin,
-      config,
+      status: 'detected',
+      capabilities: {
+        plugin,
+        applicationPasswords,
+        tokenAuth: plugin,
+        registration: plugin,
+        pluginUploads: plugin,
+        push: plugin,
+        config,
+      },
     };
   } catch {
-    return FALLBACK;
+    // Callers keep their last successful capabilities and render a retryable
+    // state. This fallback must never be mistaken for a detected plugin-free site.
+    return { status: 'failed', capabilities: FALLBACK };
   }
 }

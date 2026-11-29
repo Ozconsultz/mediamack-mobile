@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FlashList } from '@shopify/flash-list';
@@ -7,61 +7,122 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { AdSlot } from '@/components/AdSlot';
 import { AppHeader } from '@/components/AppHeader';
-import { PostCard } from '@/components/PostCard';
+import { EditorialReviewCard } from '@/components/EditorialReviewCard';
+import { ReviewCard } from '@/components/ReviewCard';
 import { Button, Chip, EmptyState, ErrorState, LoadingState } from '@/components/ui';
 import { QUERY_KEYS } from '@/config';
-import { getBookmarks, toggleBookmark } from '@/lib/storage';
-import { getCategories, getPosts } from '@/lib/wp';
+import { useServer } from '@/context/ServerContext';
+import { openExternalUrl, safeWebUrl } from '@/lib/browser';
+import {
+  getAppReviewFeed,
+  getCommunityLeaders,
+  getFallbackReviewFeed,
+} from '@/lib/gistwheel';
+import type {
+  AppReviewFeedItem,
+  CommunityLeader,
+  EditorialReviewItem,
+  RequesterLeader,
+  ReviewerLeader,
+} from '@/lib/types';
 import { radius, spacing, useAppTheme } from '@/theme';
+
+type HomeFeedRow =
+  | { kind: 'editorial'; id: string; item: EditorialReviewItem }
+  | { kind: 'community'; id: string; item: Extract<AppReviewFeedItem, { kind: 'community' }> };
 
 export default function HomeScreen() {
   const theme = useAppTheme();
   const router = useRouter();
   const styles = makeStyles(theme);
-  const [category, setCategory] = useState<number | undefined>();
-  const [bookmarks, setBookmarks] = useState<number[]>([]);
+  const { capabilities } = useServer();
+  const [schema, setSchema] = useState<string | undefined>();
 
-  const categories = useQuery({
-    queryKey: [QUERY_KEYS.categories],
-    queryFn: getCategories,
-    staleTime: 24 * 60 * 60 * 1000,
+  const schemaCategories = useMemo(
+    () => capabilities.config?.schemaCards ?? capabilities.config?.schemaCategories ?? [],
+    [capabilities.config?.schemaCards, capabilities.config?.schemaCategories],
+  );
+
+  const reviewsCategoryId = useMemo(() => {
+    const categories = capabilities.config?.categories ?? [];
+    const match = categories.find(
+      (category) =>
+        category.slug === 'reviews' || (category.name ?? '').trim().toLowerCase() === 'reviews',
+    );
+    return Number(match?.id ?? 463) || 463;
+  }, [capabilities.config?.categories]);
+
+  const reviews = useInfiniteQuery({
+    queryKey: [QUERY_KEYS.reviewFeed, 'home', schema ?? 'all'],
+    queryFn: async ({ pageParam, signal }) => {
+      const page = Number(pageParam ?? 1);
+      try {
+        return await getAppReviewFeed(page, 10, signal, schema);
+      } catch {
+        return getFallbackReviewFeed({ categoryId: reviewsCategoryId, page, perPage: 10, signal });
+      }
+    },
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.page < last.totalPages ? last.page + 1 : undefined),
   });
 
-  const posts = useInfiniteQuery({
-    queryKey: [QUERY_KEYS.posts, category ?? 'all'],
-    queryFn: ({ pageParam, signal }) =>
-      getPosts({ page: pageParam as number, perPage: 10, category }, signal),
-    initialPageParam: 1,
-    getNextPageParam: (lastPage) =>
-      lastPage.page < lastPage.totalPages ? lastPage.page + 1 : undefined,
+  const leaders = useQuery({
+    queryKey: [QUERY_KEYS.communityLeaders],
+    queryFn: ({ signal }) => getCommunityLeaders(signal),
+    staleTime: 60 * 60 * 1000,
   });
 
   useFocusEffect(
     useCallback(() => {
-      getBookmarks().then(setBookmarks).catch(() => undefined);
-    }, []),
+      void reviews.refetch();
+    }, [reviews.refetch]),
   );
 
-  const handleBookmark = async (id: number) => {
-    const next = await toggleBookmark(id);
-    setBookmarks(next);
+  const feedItems = reviews.data?.pages.flatMap((page) => page.items) ?? [];
+  const rows = useMemo<HomeFeedRow[]>(
+    () =>
+      feedItems
+        .filter((item): item is AppReviewFeedItem => Boolean(item))
+        .flatMap((item): HomeFeedRow[] =>
+          item.kind === 'editorial'
+            ? [{ kind: 'editorial', id: `editorial-${item.id}`, item }]
+            : [{ kind: 'community', id: `review-${item.id}`, item }],
+        ),
+    [feedItems],
+  );
+
+  const openEditorial = (item: EditorialReviewItem) => {
+    if (item.slug) {
+      router.push({ pathname: '/post/[slug]', params: { slug: item.slug } });
+      return;
+    }
+    if (item.permalink) void openExternalUrl(item.permalink);
   };
 
-  const items = posts.data?.pages.flatMap((page) => page.posts) ?? [];
+  const openLeader = (leader: CommunityLeader) => {
+    const url = safeWebUrl(leader.url);
+    if (url) void openExternalUrl(url);
+  };
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <FlashList
-        data={items}
-        keyExtractor={(item) => String(item.id)}
-        renderItem={({ item, index }) => (
-          <PostCard
-            post={item}
-            featured={index === 0}
-            bookmarked={bookmarks.includes(item.id)}
-            onToggleBookmark={handleBookmark}
-          />
-        )}
+        data={rows}
+        keyExtractor={(row) => row.id}
+        renderItem={({ item }) =>
+          item.kind === 'editorial' ? (
+            <EditorialReviewCard item={item.item} onPress={() => openEditorial(item.item)} />
+          ) : (
+            <ReviewCard
+              review={item.item}
+              authorName={item.item.author_name}
+              authorAvatar={item.item.author_avatar}
+              onPress={() =>
+                router.push({ pathname: '/review/[id]', params: { id: String(item.item.id) } })
+              }
+            />
+          )
+        }
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
         ListHeaderComponent={
@@ -107,57 +168,169 @@ export default function HomeScreen() {
 
             <AdSlot />
 
+            {leaders.data && (leaders.data.reviewers.length > 0 || leaders.data.requesters.length > 0) ? (
+              <View style={styles.leadersWrap}>
+                {leaders.data.reviewers.length > 0 ? (
+                  <LeaderSection title="Top reviewers" subtitle="Most helpful reviews" styles={styles}>
+                    {leaders.data.reviewers.map((leader) => (
+                      <ReviewerCard
+                        key={`reviewer-${leader.userId}`}
+                        leader={leader}
+                        onPress={() => openLeader(leader)}
+                        styles={styles}
+                      />
+                    ))}
+                  </LeaderSection>
+                ) : null}
+                {leaders.data.requesters.length > 0 ? (
+                  <LeaderSection title="Top requesters" subtitle="Requests fulfilled" styles={styles}>
+                    {leaders.data.requesters.map((leader) => (
+                      <RequesterCard
+                        key={`requester-${leader.userId}`}
+                        leader={leader}
+                        onPress={() => openLeader(leader)}
+                        styles={styles}
+                      />
+                    ))}
+                  </LeaderSection>
+                ) : null}
+              </View>
+            ) : null}
+
             <View style={styles.sectionHeader}>
               <Text style={styles.sectionTitle}>Latest reviews</Text>
-              <Text style={styles.sectionMeta}>Updated regularly</Text>
+              <Text style={styles.sectionMeta}>
+                {reviews.data?.pages[0]?.source === 'companion'
+                  ? 'Editorial + community'
+                  : 'Website feed'}
+              </Text>
             </View>
 
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.chips}
-            >
-              <Chip label="All" active={category === undefined} onPress={() => setCategory(undefined)} />
-              {categories.data?.map((item) => (
-                <Chip
-                  key={item.id}
-                  label={item.name}
-                  active={category === item.id}
-                  onPress={() => setCategory(item.id)}
-                />
-              ))}
-            </ScrollView>
+            {schemaCategories.length > 0 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.chips}
+              >
+                <Chip label="All" active={!schema} onPress={() => setSchema(undefined)} />
+                {schemaCategories.map((category) => {
+                  const id = String(category.id);
+                  return (
+                    <Chip
+                      key={id}
+                      label={category.name || id}
+                      active={schema === id}
+                      onPress={() => setSchema(id)}
+                    />
+                  );
+                })}
+              </ScrollView>
+            ) : null}
 
-            {posts.isPending ? <LoadingState label="Loading the latest reviewsâ€¦" /> : null}
-            {posts.isError ? (
+            {reviews.isPending ? <LoadingState label="Loading the latest reviews…" /> : null}
+            {reviews.isError ? (
               <ErrorState
-                message={posts.error instanceof Error ? posts.error.message : 'Could not load posts.'}
-                onRetry={() => posts.refetch()}
+                message={reviews.error instanceof Error ? reviews.error.message : 'Could not load reviews.'}
+                onRetry={() => reviews.refetch()}
               />
             ) : null}
-            {posts.isSuccess && items.length === 0 ? (
-              <EmptyState title="Nothing here yet" message="Try another category or check back soon." />
+            {reviews.isSuccess && rows.length === 0 ? (
+              <EmptyState
+                title="Nothing here yet"
+                message="Try another category or check back soon."
+              />
             ) : null}
           </View>
         }
         ListFooterComponent={
-          posts.hasNextPage ? (
+          reviews.hasNextPage ? (
             <View style={styles.footer}>
               <Button
-                title={posts.isFetchingNextPage ? 'Loadingâ€¦' : 'Load more reviews'}
+                title={reviews.isFetchingNextPage ? 'Loading…' : 'Load more reviews'}
                 variant="secondary"
-                loading={posts.isFetchingNextPage}
-                onPress={() => posts.fetchNextPage()}
+                loading={reviews.isFetchingNextPage}
+                onPress={() => reviews.fetchNextPage()}
               />
             </View>
           ) : undefined
         }
-        refreshing={posts.isRefetching && !posts.isFetchingNextPage}
-        onRefresh={() => posts.refetch()}
+        refreshing={reviews.isRefetching && !reviews.isFetchingNextPage}
+        onRefresh={() => reviews.refetch()}
       />
     </SafeAreaView>
   );
 }
+
+function LeaderSection({
+  title,
+  subtitle,
+  styles,
+  children,
+}: {
+  title: string;
+  subtitle: string;
+  styles: HomeStyles;
+  children: React.ReactNode;
+}) {
+  return (
+    <View style={styles.leaderSection}>
+      <View style={styles.sectionHeader}>
+        <Text style={styles.sectionTitle}>{title}</Text>
+        <Text style={styles.sectionMeta}>{subtitle}</Text>
+      </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+        {children}
+      </ScrollView>
+      <View style={styles.leaderDivider} />
+    </View>
+  );
+}
+
+function ReviewerCard({
+  leader,
+  onPress,
+  styles,
+}: {
+  leader: ReviewerLeader;
+  onPress: () => void;
+  styles: HomeStyles;
+}) {
+  return (
+    <Pressable onPress={onPress} style={styles.leaderCard}>
+      <Text style={styles.leaderName} numberOfLines={1}>
+        {leader.name}
+      </Text>
+      <Text style={styles.leaderStat}>
+        {leader.reviews} reviews · {leader.average.toFixed(1)} avg
+      </Text>
+      <Text style={styles.leaderSubStat}>{leader.helpful} helpful votes</Text>
+      {leader.verified ? <Text style={styles.leaderBadge}>VERIFIED</Text> : null}
+    </Pressable>
+  );
+}
+
+function RequesterCard({
+  leader,
+  onPress,
+  styles,
+}: {
+  leader: RequesterLeader;
+  onPress: () => void;
+  styles: HomeStyles;
+}) {
+  return (
+    <Pressable onPress={onPress} style={styles.leaderCard}>
+      <Text style={styles.leaderName} numberOfLines={1}>
+        {leader.name}
+      </Text>
+      <Text style={styles.leaderStat}>
+        {leader.requests} requests · {leader.fulfilled} fulfilled
+      </Text>
+    </Pressable>
+  );
+}
+
+type HomeStyles = ReturnType<typeof makeStyles>;
 
 function makeStyles(theme: ReturnType<typeof useAppTheme>) {
   return StyleSheet.create({
@@ -191,6 +364,22 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
       alignItems: 'center',
       justifyContent: 'center',
     },
+    leadersWrap: { marginBottom: spacing.md },
+    leaderSection: { marginTop: spacing.sm },
+    leaderCard: {
+      minWidth: 168,
+      backgroundColor: theme.surface,
+      borderWidth: 1,
+      borderColor: theme.border,
+      borderRadius: radius.md,
+      padding: spacing.md,
+      marginRight: spacing.sm,
+    },
+    leaderName: { color: theme.text, fontSize: 14, fontWeight: '800' },
+    leaderStat: { color: theme.primary, fontSize: 12, fontWeight: '700', marginTop: 6 },
+    leaderSubStat: { color: theme.textMuted, fontSize: 11, marginTop: 3 },
+    leaderBadge: { color: theme.community, fontSize: 9, fontWeight: '900', marginTop: 6 },
+    leaderDivider: { height: 1, backgroundColor: theme.border, marginTop: spacing.sm },
     sectionHeader: {
       flexDirection: 'row',
       alignItems: 'baseline',

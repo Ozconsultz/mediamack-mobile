@@ -34,6 +34,39 @@ export interface WPTerm {
   description?: { rendered: string };
 }
 
+/** Review schema category exposed by the companion plugin (case-sensitive key). */
+export interface HomeSchemaCategory {
+  id: string;
+  name: string;
+  slug: string;
+  count?: number;
+}
+
+export interface CommunityLeader {
+  userId: number;
+  name: string;
+  url: string;
+  avatar?: string;
+}
+
+export interface ReviewerLeader extends CommunityLeader {
+  reviews: number;
+  average: number;
+  helpful: number;
+  verified?: boolean;
+  badges?: Array<{ label?: string; description?: string; icon?: string }>;
+}
+
+export interface RequesterLeader extends CommunityLeader {
+  requests: number;
+  fulfilled: number;
+}
+
+export interface CommunityLeaders {
+  reviewers: ReviewerLeader[];
+  requesters: RequesterLeader[];
+}
+
 export interface WPPost {
   id: number;
   date: string;
@@ -375,6 +408,8 @@ export interface AppConfig {
   description: string;
   url: string;
   categories: WPTerm[];
+  schemaCategories?: HomeSchemaCategory[];
+  schemaCards?: HomeSchemaCategory[];
   [key: string]: unknown;
 }
 
