@@ -162,7 +162,8 @@ export default function PostScreen() {
           <View style={styles.articleBody}>
             <ArticleHtml
               html={post.content.rendered}
-              {...({ protected: post.content?.protected, fallbackUrl: post.link } as any)}
+              protected={post.content?.protected}
+              fallbackUrl={post.link}
             />
           </View>
         </View>
