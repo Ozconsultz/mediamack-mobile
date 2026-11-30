@@ -2,9 +2,17 @@
 
 ![Mediamack banner](assets/banner.png)
 
-A WebView-free native Expo/React Native client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). Version **1.4.8** follows up v1.4.7 with a persisted-query-cache fix for the remaining Messages `length` crash, plus broader cache/draft hardening. Google/LinkedIn sign-in continues to reuse the website's already-registered OAuth callback, and bridge SSO tokens remain signed and stored separately.
+A WebView-free native Expo/React Native client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). Version **1.4.9** follows up v1.4.8 with an opt-in, no-key AI writing assist for public content drafts. It is off by default, never applies to private messages, and carries an explicit disclosure that prompts go to a public service and may be cached. Google/LinkedIn sign-in continues to reuse the website's already-registered OAuth callback, and bridge SSO tokens remain signed and stored separately.
 
 The app is built for **direct APK distribution** from the website and third-party stores. Releases are published on GitHub and the app checks the GitHub Releases API for updates at launch.
+
+## v1.4.9 changelog
+
+- Added an **optional** “AI writing assist” setting, off by default. When enabled, “AI write” buttons appear only on public content drafts: community topic titles/tags/bodies, topic replies, review headlines/bodies/pros/cons, review-request item names, free-text request fields, and the optional request note.
+- Private messages are deliberately excluded: no AI button, prompt, or text is ever sent from the Messages screens.
+- Uses Pollinations' free anonymous text endpoint with no API key and the `openai-fast` model. It is best effort, rate limited to roughly one request per 45 seconds, and may cache prompts publicly; the app shows a disclosure before enabling and clear errors for limits/timeouts.
+- AI buttons stay hidden for URL/image/option-based request fields, and generated drafts respect existing input limits.
+- No server changes: companion `1.5.2` and bridge `0.4.1` remain compatible. Older servers still degrade gracefully.
 
 ## v1.4.8 changelog
 
@@ -48,7 +56,7 @@ The app is built for **direct APK distribution** from the website and third-part
 - Hardened external URLs: only absolute plain `http(s)` links open in the platform browser; custom schemes, relative URLs, control characters and userinfo URLs are rejected.
 - Requires companion plugin **1.5.0** and private bridge plugin **0.3.0** for the new server features. Older servers degrade gracefully; all new parity fields are optional.
 
-## What is actually in v1.4.8
+## What is actually in v1.4.9
 
 | Feature | Where to see it | What must be live |
 | --- | --- | --- |
@@ -63,6 +71,7 @@ The app is built for **direct APK distribution** from the website and third-part
 | Google / LinkedIn | **Login** provider buttons | Companion plugin `1.1.4+`; site credentials already used by Reviews Pro. No provider app registration change is needed |
 | Passkey / Telegram | **Login** handoff buttons | Handoff URL in companion plugin settings or build-time env values; hidden when unavailable |
 | Server-driven config | Login buttons, feature flags and capability detection come from `/mediamack/v1/config` | Companion plugin `1.1.0+`; failed checks keep the last successful capabilities |
+| AI writing assist | **Settings → AI writing assist**, then “AI write” in public topic/review/request composers | Opt-in only; no API key; Pollinations' public anonymous endpoint; never used in Messages |
 | Ads | No ad rendering; no AdMob SDK and no ad crash surface | Ads are disabled at runtime; no action needed |
 
 > **Important:** installing a new APK is required for app-side changes. Companion plugin `1.5.2` is required for schema-specific review request fields, review requests, complete schema chips and signed push relay; private bridge plugin `0.4.1` on `gistwheel.com` is required for native topic post/reply, votes and all-message push. Older versions keep the old behaviour.
@@ -169,9 +178,9 @@ Push notifications are only registered when the companion plugin is detected. Ex
 
 ## Releasing an APK
 
-1. Bump `version` in `app.json` and `package.json`, and increment `android.versionCode` in `app.json` (v1.4.8 uses `versionCode: 16`).
+1. Bump `version` in `app.json` and `package.json`, and increment `android.versionCode` in `app.json` (v1.4.9 uses `versionCode: 17`).
 2. Run `npx tsc --noEmit` and `npx expo export --platform android --output-dir dist`.
-3. Commit and push a tag: `git tag v1.4.8 && git push origin v1.4.8`.
+3. Commit and push a tag: `git tag v1.4.9 && git push origin v1.4.9`.
 4. `build-apk.yml` builds a signed ARM-only APK locally on GitHub Actions with EAS-managed credentials and attaches it to the GitHub release.
 5. If a tag already exists but the release asset is missing, run the workflow manually from `main`; it reads the version from `package.json` and attaches the APK to the matching release tag.
 

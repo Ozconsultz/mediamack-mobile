@@ -28,6 +28,7 @@ export interface AppSettings {
   biometricLock: boolean;
   notificationsEnabled: boolean;
   autoUpdateEnabled: boolean;
+  aiAssistEnabled: boolean;
 }
 
 /** Returns the last successful capability detection, never a failed fallback. */
@@ -67,10 +68,14 @@ const DEFAULT_SETTINGS: AppSettings = {
   biometricLock: false,
   notificationsEnabled: true,
   autoUpdateEnabled: true,
+  aiAssistEnabled: false,
 };
 
 export async function getSettings(): Promise<AppSettings> {
-  return (await readJson<AppSettings>(STORAGE_KEYS.settings)) ?? DEFAULT_SETTINGS;
+  const stored = await readJson<Partial<AppSettings>>(STORAGE_KEYS.settings);
+  // Merge defaults so settings saved before a new opt-in flag was introduced
+  // still get an explicit boolean value.
+  return { ...DEFAULT_SETTINGS, ...(stored ?? {}) };
 }
 
 export async function saveSettings(settings: AppSettings): Promise<void> {

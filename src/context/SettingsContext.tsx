@@ -21,6 +21,7 @@ const DEFAULTS: AppSettings = {
   biometricLock: false,
   notificationsEnabled: true,
   autoUpdateEnabled: true,
+  aiAssistEnabled: false,
 };
 
 export function SettingsProvider({ children }: { children: ReactNode }) {

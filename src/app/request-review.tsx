@@ -3,6 +3,7 @@ import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AiAssistButton } from '@/components/AiAssistButton';
 import { AppHeader } from '@/components/AppHeader';
 import { Button, Card, Chip, ErrorState } from '@/components/ui';
 import { QUERY_KEYS } from '@/config';
@@ -43,6 +44,8 @@ export default function RequestReviewScreen() {
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({});
 
   const selectedSchema = String(schema || schemaOptions[0]?.id || '');
+  const schemaLabel =
+    schemaOptions.find((option) => String(option.id) === selectedSchema)?.name || 'item';
   useEffect(() => {
     setFieldValues({});
   }, [selectedSchema]);
@@ -152,7 +155,15 @@ export default function RequestReviewScreen() {
               ))}
             </ScrollView>
 
-            <Text style={styles.label}>Item name</Text>
+            <View style={styles.labelRow}>
+              <Text style={styles.label}>Item name</Text>
+              <AiAssistButton
+                kind="request-title"
+                context={schemaLabel}
+                current={title}
+                onGenerated={setTitle}
+              />
+            </View>
             <TextInput
               value={title}
               onChangeText={setTitle}
@@ -172,12 +183,27 @@ export default function RequestReviewScreen() {
             ) : requestFields.length > 0 ? (
               requestFields.map((field) => {
                 const options = asArray<ReviewRequestFieldOption>(field.options);
+                const canAssist =
+                  options.length === 0 && field.type !== 'url' && field.type !== 'image';
+                const currentValue = fieldValues[field.name] ?? '';
                 return (
                   <View key={`${selectedSchema}-${field.name}`} style={styles.fieldBlock}>
-                    <Text style={styles.label}>
-                      {field.label}
-                      {field.required ? ' *' : ''}
-                    </Text>
+                    <View style={styles.labelRow}>
+                      <Text style={styles.label}>
+                        {field.label}
+                        {field.required ? ' *' : ''}
+                      </Text>
+                      {canAssist ? (
+                        <AiAssistButton
+                          kind="request-field"
+                          context={`${schemaLabel}: ${title || 'review request'}. Field: ${field.label}`}
+                          current={currentValue}
+                          onGenerated={(value) =>
+                            setFieldValues((values) => ({ ...values, [field.name]: value.slice(0, 500) }))
+                          }
+                        />
+                      ) : null}
+                    </View>
                     {options.length > 0 ? (
                       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
                         {options.map((option) => (
@@ -212,7 +238,16 @@ export default function RequestReviewScreen() {
               })
             ) : (
               <>
-                <Text style={styles.label}>Why do you want this reviewed? (optional)</Text>
+                <View style={styles.labelRow}>
+                  <Text style={styles.label}>Why do you want this reviewed? (optional)</Text>
+                  <AiAssistButton
+                    kind="request-note"
+                    context={`${schemaLabel}: ${title || 'review request'}`}
+                    current={note}
+                    append
+                    onGenerated={(value) => setNote(value.slice(0, 1000))}
+                  />
+                </View>
                 <TextInput
                   value={note}
                   onChangeText={setNote}
@@ -257,6 +292,7 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
     notice: { marginBottom: spacing.md },
     noticeText: { color: theme.textMuted, fontSize: 13, lineHeight: 19, marginBottom: spacing.sm },
     label: { color: theme.text, fontSize: 13, fontWeight: '800', marginTop: spacing.md, marginBottom: spacing.sm },
+    labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
     chipRow: { flexGrow: 0, marginBottom: spacing.xs },
     fieldBlock: { marginBottom: spacing.xs },
     shortInput: {

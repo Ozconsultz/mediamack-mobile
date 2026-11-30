@@ -3,6 +3,7 @@ import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AiAssistButton } from '@/components/AiAssistButton';
 import { AppHeader } from '@/components/AppHeader';
 import { Button, Card, Chip, EmptyState, ErrorState, LoadingState } from '@/components/ui';
 import { QUERY_KEYS } from '@/config';
@@ -161,7 +162,15 @@ export default function NewCommunityTopicScreen() {
           </ScrollView>
         ) : null}
 
-        <Text style={styles.label}>Title (optional)</Text>
+        <View style={styles.labelRow}>
+          <Text style={styles.label}>Title (optional)</Text>
+          <AiAssistButton
+            kind="topic-title"
+            context={selectedSpace?.name}
+            current={title}
+            onGenerated={setTitle}
+          />
+        </View>
         <TextInput
           value={title}
           onChangeText={setTitle}
@@ -170,7 +179,15 @@ export default function NewCommunityTopicScreen() {
           style={styles.shortInput}
         />
 
-        <Text style={styles.label}>Tags (optional)</Text>
+        <View style={styles.labelRow}>
+          <Text style={styles.label}>Tags (optional)</Text>
+          <AiAssistButton
+            kind="topic-tags"
+            context={title}
+            current={tags}
+            onGenerated={setTags}
+          />
+        </View>
         <TextInput
           value={tags}
           onChangeText={setTags}
@@ -181,11 +198,20 @@ export default function NewCommunityTopicScreen() {
 
         <View style={styles.labelRow}>
           <Text style={styles.label}>Topic</Text>
-          <Button
-            title="Idea"
-            variant="secondary"
-            onPress={() => setContent((current) => current || TOPIC_STARTER)}
-          />
+          <View style={styles.inlineActions}>
+            <AiAssistButton
+              kind="topic-body"
+              context={`${title}${selectedSpace?.name ? ` in ${selectedSpace.name}` : ''}`}
+              current={content}
+              append
+              onGenerated={setContent}
+            />
+            <Button
+              title="Idea"
+              variant="secondary"
+              onPress={() => setContent((current) => current || TOPIC_STARTER)}
+            />
+          </View>
         </View>
         <TextInput
           value={content}
@@ -216,6 +242,7 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
     noticeText: { color: theme.textMuted, fontSize: 13, lineHeight: 19, marginBottom: spacing.sm },
     label: { color: theme.text, fontSize: 13, fontWeight: '800', marginTop: spacing.md, marginBottom: spacing.sm },
     labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+    inlineActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
     input: {
       backgroundColor: theme.surface,
       borderWidth: 1,

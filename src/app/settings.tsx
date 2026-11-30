@@ -8,6 +8,7 @@ import { Button, Card } from '@/components/ui';
 import { useSettings } from '@/context/SettingsContext';
 import { useServer } from '@/context/ServerContext';
 import { APP_VERSION } from '@/config';
+import { AI_ASSIST_DISCLOSURE } from '@/lib/aiAssist';
 import { openNotificationSettings } from '@/lib/notifications';
 import { clearNotifications } from '@/lib/storage';
 import { useUpdate } from '@/context/UpdateContext';
@@ -28,6 +29,17 @@ export default function SettingsScreen() {
     } catch (error) {
       Alert.alert('App lock unavailable', error instanceof Error ? error.message : 'Could not enable app lock.');
     }
+  };
+
+  const setAiAssist = async (value: boolean) => {
+    if (value) {
+      Alert.alert('Free AI writing assist', AI_ASSIST_DISCLOSURE, [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Enable', onPress: () => void update({ aiAssistEnabled: true }) },
+      ]);
+      return;
+    }
+    await update({ aiAssistEnabled: false });
   };
 
   const checkUpdates = async () => {
@@ -87,6 +99,13 @@ export default function SettingsScreen() {
             description="Downloads new APKs in the background; Android still asks you to confirm install"
             value={settings.autoUpdateEnabled}
             onChange={(value) => void update({ autoUpdateEnabled: value })}
+          />
+          <SettingRow
+            icon="sparkles-outline"
+            label="AI writing assist"
+            description="Opt-in drafts for topics, replies, reviews and requests; no keys, public service"
+            value={settings.aiAssistEnabled}
+            onChange={(value) => void setAiAssist(value)}
           />
         </Card>
 

@@ -5,6 +5,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
+import { AiAssistButton } from '@/components/AiAssistButton';
 import { Button, Card } from '@/components/ui';
 import { QUERY_KEYS, SITE_URL } from '@/config';
 import { useAuth } from '@/context/AuthContext';
@@ -266,7 +267,15 @@ export default function NewReviewScreen() {
 
         {showTitle ? (
           <>
-            <Text style={styles.label}>Headline</Text>
+            <View style={styles.labelRow}>
+              <Text style={styles.label}>Headline</Text>
+              <AiAssistButton
+                kind="review-title"
+                context={String(params.postTitle ?? entityType)}
+                current={title}
+                onGenerated={setTitle}
+              />
+            </View>
             <TextInput value={title} onChangeText={setTitle} style={styles.input} placeholder="Sum it up in one line" placeholderTextColor={theme.textMuted} />
           </>
         ) : null}
@@ -275,7 +284,16 @@ export default function NewReviewScreen() {
           <>
             <View style={styles.labelRow}>
               <Text style={styles.label}>Your review</Text>
-              <Button title="Idea" variant="secondary" onPress={() => setBody((current) => current || REVIEW_STARTER)} />
+              <View style={styles.inlineActions}>
+                <AiAssistButton
+                  kind="review-body"
+                  context={`${String(params.postTitle ?? entityType)}${title ? `: ${title}` : ''}`}
+                  current={body}
+                  append
+                  onGenerated={setBody}
+                />
+                <Button title="Idea" variant="secondary" onPress={() => setBody((current) => current || REVIEW_STARTER)} />
+              </View>
             </View>
             <TextInput value={body} onChangeText={setBody} style={[styles.input, styles.textArea]} multiline placeholder="What did you like? What could be better?" placeholderTextColor={theme.textMuted} />
           </>
@@ -283,14 +301,32 @@ export default function NewReviewScreen() {
 
         {showPros ? (
           <>
-            <Text style={styles.label}>Pros (one per line)</Text>
+            <View style={styles.labelRow}>
+              <Text style={styles.label}>Pros (one per line)</Text>
+              <AiAssistButton
+                kind="review-pros"
+                context={String(params.postTitle ?? entityType)}
+                current={pros}
+                append
+                onGenerated={setPros}
+              />
+            </View>
             <TextInput value={pros} onChangeText={setPros} style={styles.input} multiline placeholder="Great build quality" placeholderTextColor={theme.textMuted} />
           </>
         ) : null}
 
         {showCons ? (
           <>
-            <Text style={styles.label}>Cons (one per line)</Text>
+            <View style={styles.labelRow}>
+              <Text style={styles.label}>Cons (one per line)</Text>
+              <AiAssistButton
+                kind="review-cons"
+                context={String(params.postTitle ?? entityType)}
+                current={cons}
+                append
+                onGenerated={setCons}
+              />
+            </View>
             <TextInput value={cons} onChangeText={setCons} style={styles.input} multiline placeholder="Short battery life" placeholderTextColor={theme.textMuted} />
           </>
         ) : null}
@@ -371,6 +407,7 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
     item: { color: theme.primary, fontWeight: '700', marginBottom: spacing.lg },
     label: { color: theme.text, fontWeight: '700', fontSize: 13, marginBottom: spacing.sm, marginTop: spacing.md },
     labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+    inlineActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
     input: { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border, borderRadius: 12, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, minHeight: 48, color: theme.text },
     textArea: { minHeight: 110, textAlignVertical: 'top' },
     ratingRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.md },

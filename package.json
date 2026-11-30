@@ -1,6 +1,6 @@
 {
   "name": "mediamack-mobile",
-  "version": "1.4.8",
+  "version": "1.4.9",
   "main": "index.ts",
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",

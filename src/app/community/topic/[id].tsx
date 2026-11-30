@@ -14,6 +14,7 @@ import { FlashList } from '@shopify/flash-list';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AiAssistButton } from '@/components/AiAssistButton';
 import { AppHeader } from '@/components/AppHeader';
 import { ArticleHtml } from '@/components/ArticleHtml';
 import { Avatar } from '@/components/Avatar';
@@ -33,7 +34,7 @@ import {
   type CommunityReply,
   type CommunityTopic,
 } from '@/lib/gistwheelCommunity';
-import { asArray } from '@/lib/guards';
+import { asArray, asText } from '@/lib/guards';
 import { clearDraft, getDraft, saveDraft } from '@/lib/storage';
 import { radius, spacing, useAppTheme } from '@/theme';
 
@@ -266,6 +267,14 @@ export default function CommunityTopicScreen() {
               editable={Boolean(user) && !replyMutation.isPending}
             />
             <View style={styles.composerActions}>
+              <AiAssistButton
+                kind="reply"
+                context={asText(topicQuery.data?.title)}
+                current={draft}
+                append
+                disabled={!user || replyMutation.isPending}
+                onGenerated={setDraft}
+              />
               <Button
                 title={replyMutation.isPending ? 'Posting…' : 'Post reply'}
                 loading={replyMutation.isPending}
