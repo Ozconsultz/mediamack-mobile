@@ -1,8 +1,7 @@
-import { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { useState, type ComponentProps } from 'react';
+import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Pressable } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Button, Card } from '@/components/ui';
 import { useSettings } from '@/context/SettingsContext';
@@ -18,16 +17,61 @@ import {
 import { openNotificationSettings } from '@/lib/notifications';
 import { clearNotifications } from '@/lib/storage';
 import { useUpdate } from '@/context/UpdateContext';
-import { spacing, useAppTheme } from '@/theme';
+import { radius, spacing, useAppTheme } from '@/theme';
+
+type StatusTone = 'good' | 'bad' | 'busy' | 'off';
 
 export default function SettingsScreen() {
   const router = useRouter();
   const theme = useAppTheme();
-  const { settings, biometricAvailable, pushStatus, retryPushRegistration, update } = useSettings();
+  const styles = makeStyles(theme);
+  const {
+    settings,
+    biometricAvailable,
+    pushStatus,
+    pushIssue,
+    pushCheckedAt,
+    retryPushRegistration,
+    testPush,
+    update,
+  } = useSettings();
   const { capabilities } = useServer();
   const { check } = useUpdate();
   const [checking, setChecking] = useState(false);
-  const styles = makeStyles(theme);
+  const [testing, setTesting] = useState(false);
+
+  const pushTone: StatusTone = !capabilities.push
+    ? 'off'
+    : pushStatus === 'ready'
+      ? 'good'
+      : pushStatus === 'registering'
+        ? 'busy'
+        : pushStatus === 'error'
+          ? 'bad'
+          : 'off';
+
+  const pushTitle =
+    !capabilities.push
+      ? 'Push unavailable'
+      : pushStatus === 'ready'
+        ? 'This device is registered'
+        : pushStatus === 'registering'
+          ? 'Registering this device…'
+          : pushStatus === 'error'
+            ? 'Push setup needs attention'
+            : 'Push is turned off';
+
+  const pushDetail = pushIssue
+    ? pushIssue.message
+    : !capabilities.push
+      ? 'Requires the companion plugin on this website.'
+      : pushStatus === 'ready'
+        ? 'Message alerts and article notifications can reach this device.'
+        : 'New articles and private conversation alerts.';
+
+  const bridgeVersion = capabilities.bridge?.version
+    ? ` (bridge ${capabilities.bridge.version})`
+    : '';
 
   const setBiometric = async (value: boolean) => {
     try {
@@ -61,6 +105,21 @@ export default function SettingsScreen() {
     }
   };
 
+  const sendPushTest = async () => {
+    setTesting(true);
+    try {
+      const result = await testPush();
+      Alert.alert('Test notification', result.message);
+    } catch (error) {
+      Alert.alert(
+        'Test notification failed',
+        error instanceof Error ? error.message : 'The server could not send a test notification.',
+      );
+    } finally {
+      setTesting(false);
+    }
+  };
+
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content}>
@@ -68,59 +127,67 @@ export default function SettingsScreen() {
           <Pressable onPress={() => router.back()} hitSlop={8}>
             <Ionicons name="arrow-back" size={24} color={theme.text} />
           </Pressable>
-          <Text style={styles.title}>Settings</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.title}>Settings</Text>
+            <Text style={styles.subtitle}>Security, alerts, updates and privacy</Text>
+          </View>
         </View>
 
-        <Card>
+        <Card style={styles.card}>
+          <SectionHeading icon="pulse-outline" title="Connection" subtitle="Live capabilities detected from the website" />
+          <StatusLine label="Companion plugin" value={capabilities.plugin ? 'Connected' : 'Not detected'} ok={capabilities.plugin} />
+          <StatusLine label="Push service" value={capabilities.push ? 'Available' : 'Unavailable'} ok={capabilities.push} />
+          <StatusLine
+            label="Cross-site messages"
+            value={capabilities.memberSearch ? `Ready${bridgeVersion}` : 'Not available yet'}
+            ok={capabilities.memberSearch}
+          />
+          <StatusLine
+            label="AI writing assist"
+            value={capabilities.aiAssist ? 'Available to opt in' : 'Disabled by website'}
+            ok={capabilities.aiAssist}
+          />
+        </Card>
+
+        <Card style={styles.card}>
+          <SectionHeading icon="shield-checkmark-outline" title="Privacy" subtitle="Lock the app when it returns from the background" />
           <SettingRow
             icon="finger-print-outline"
             label="App lock"
-            description={biometricAvailable ? 'Require biometrics when the app returns' : 'No biometrics configured on this device'}
+            description={biometricAvailable ? 'Require biometrics or device passcode' : 'No biometrics configured on this device'}
             value={settings.biometricLock}
             disabled={!biometricAvailable}
             onChange={setBiometric}
           />
+        </Card>
+
+        <Card style={styles.card}>
+          <SectionHeading icon="notifications-outline" title="Notifications" subtitle="Registration runs automatically while you are signed in" />
           <SettingRow
             icon="notifications-outline"
             label="Push notifications"
-            description={
-              !capabilities.push
-                ? 'Requires the optional mobile plugin and push relay on the website'
-                : pushStatus === 'ready'
-                  ? 'This device is registered for message alerts'
-                  : pushStatus === 'registering'
-                    ? 'Registering this device…'
-                    : pushStatus === 'error'
-                      ? 'Registration failed. Check notification permission and retry.'
-                      : 'New articles and community activity'
-            }
+            description={pushDetail}
             value={capabilities.push && settings.notificationsEnabled}
             disabled={!capabilities.push}
             onChange={(value) => void update({ notificationsEnabled: value })}
           />
-          {capabilities.push && settings.notificationsEnabled ? (
-            <>
-              {pushStatus === 'error' ? (
-                <Button
-                  title="Retry push setup"
-                  variant="secondary"
-                  onPress={() => void retryPushRegistration()}
-                />
-              ) : null}
-              <Button
-                title="Open notification settings"
-                variant="ghost"
-                onPress={() => void openNotificationSettings()}
-              />
-            </>
+          <StatusBanner tone={pushTone} title={pushTitle} detail={pushIssue?.detail} />
+          <View style={styles.actions}>
+            {pushStatus === 'error' && capabilities.push ? (
+              <Button title="Retry setup" variant="primary" onPress={() => void retryPushRegistration()} />
+            ) : null}
+            <Button title="Open notification settings" variant="secondary" onPress={() => void openNotificationSettings()} />
+            {capabilities.pushTest && pushStatus === 'ready' ? (
+              <Button title="Send test notification" variant="ghost" loading={testing} onPress={() => void sendPushTest()} />
+            ) : null}
+          </View>
+          {pushCheckedAt ? (
+            <Text style={styles.footnote}>Last checked {formatTime(pushCheckedAt)}</Text>
           ) : null}
-          <SettingRow
-            icon="cloud-download-outline"
-            label="Automatic updates"
-            description="Downloads new APKs in the background; Android still asks you to confirm install"
-            value={settings.autoUpdateEnabled}
-            onChange={(value) => void update({ autoUpdateEnabled: value })}
-          />
+        </Card>
+
+        <Card style={styles.card}>
+          <SectionHeading icon="options-outline" title="App behaviour" subtitle="Writing help and APK updates" />
           <SettingRow
             icon="sparkles-outline"
             label="AI writing assist"
@@ -134,24 +201,28 @@ export default function SettingsScreen() {
             onChange={(value) => void setAiAssist(value)}
           />
           {settings.aiAssistEnabled && capabilities.aiAssist ? (
-            <Button
-              title="AI providers and keys"
-              variant="ghost"
-              onPress={() => router.push('/ai-providers')}
-            />
+            <Button title="AI providers and keys" variant="ghost" onPress={() => router.push('/ai-providers')} />
           ) : null}
+          <SettingRow
+            icon="cloud-download-outline"
+            label="Automatic updates"
+            description="Downloads new APKs in the background; Android still asks you to confirm install"
+            value={settings.autoUpdateEnabled}
+            onChange={(value) => void update({ autoUpdateEnabled: value })}
+          />
         </Card>
 
-        <Card>
-          <Text style={styles.sectionTitle}>Ad spaces</Text>
-          <Text style={styles.sectionBody}>
+        <Card style={styles.card}>
+          <SectionHeading icon="albums-outline" title="Ad spaces" subtitle="Native slots stay hidden until ads are configured in a signed build" />
+          <Text style={styles.body}>
             {capabilities.config?.ads?.enabled
-              ? 'Ad configuration is being supplied by the website. Native slots appear in Home and Reviews.'
-              : 'Native ads are unavailable until the site supplies a banner/native unit ID and the APK is built with a real AdMob app ID. Without both, no ad slot is shown.'}
+              ? 'The website is supplying ad configuration, but this build keeps native ad slots disabled. No ads are shown.'
+              : 'Ads are off. No ad slot renders in this build.'}
           </Text>
         </Card>
 
-        <Card>
+        <Card style={styles.card}>
+          <SectionHeading icon="construct-outline" title="Maintenance" subtitle="Updates, local history and privacy-safe reports" />
           <Button title="Check for updates" variant="secondary" loading={checking} onPress={checkUpdates} />
           <View style={styles.gap} />
           <Button
@@ -162,18 +233,14 @@ export default function SettingsScreen() {
               Alert.alert('Cleared', 'Notification history removed.');
             }}
           />
-        </Card>
-
-        <Card>
-          <Text style={styles.sectionTitle}>Diagnostics</Text>
-          <Text style={styles.sectionBody}>
-            Save or share a privacy-safe report if the app misbehaves. Tokens, provider keys and
-            private message text are never included, and nothing is uploaded automatically.
+          <View style={styles.gap} />
+          <Text style={styles.body}>
+            Diagnostics are saved or shared only when you choose. Tokens, provider keys and private message text are never included.
           </Text>
           <View style={styles.gap} />
           <Button
             title="Share diagnostics"
-            variant="secondary"
+            variant="ghost"
             onPress={() => void shareDiagnostics().catch(() => Alert.alert('Diagnostics', 'Sharing is unavailable.'))}
           />
           <View style={styles.gap} />
@@ -203,6 +270,99 @@ export default function SettingsScreen() {
   );
 }
 
+function formatTime(value: string): string {
+  try {
+    return new Date(value).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  } catch {
+    return 'recently';
+  }
+}
+
+function SectionHeading({
+  icon,
+  title,
+  subtitle,
+}: {
+  icon: ComponentProps<typeof Ionicons>['name'];
+  title: string;
+  subtitle?: string;
+}) {
+  const theme = useAppTheme();
+  return (
+    <View style={stylesSection.header}>
+      <View style={[stylesSection.icon, { backgroundColor: theme.surfaceAlt }]}>
+        <Ionicons name={icon} size={18} color={theme.primary} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: theme.text, fontSize: 15, fontWeight: '800' }}>{title}</Text>
+        {subtitle ? <Text style={{ color: theme.textMuted, fontSize: 12, marginTop: 2 }}>{subtitle}</Text> : null}
+      </View>
+    </View>
+  );
+}
+
+const stylesSection = StyleSheet.create({
+  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginBottom: spacing.md },
+  icon: { width: 34, height: 34, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center' },
+});
+
+function StatusLine({ label, value, ok }: { label: string; value: string; ok: boolean }) {
+  const theme = useAppTheme();
+  return (
+    <View style={stylesStatus.row}>
+      <Ionicons
+        name={ok ? 'checkmark-circle' : 'ellipse-outline'}
+        size={17}
+        color={ok ? theme.success : theme.textMuted}
+      />
+      <Text style={[stylesStatus.label, { color: theme.text }]}>{label}</Text>
+      <Text style={[stylesStatus.value, { color: ok ? theme.success : theme.textMuted }]}>{value}</Text>
+    </View>
+  );
+}
+
+const stylesStatus = StyleSheet.create({
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: 5 },
+  label: { flex: 1, fontSize: 13, fontWeight: '600' },
+  value: { fontSize: 12, fontWeight: '700', maxWidth: '52%', textAlign: 'right' },
+});
+
+function StatusBanner({ tone, title, detail }: { tone: StatusTone; title: string; detail?: string }) {
+  const theme = useAppTheme();
+  const color =
+    tone === 'good'
+      ? theme.success
+      : tone === 'bad'
+        ? theme.danger
+        : tone === 'busy'
+          ? theme.community
+          : theme.textMuted;
+  const icon = tone === 'good' ? 'checkmark-circle' : tone === 'bad' ? 'alert-circle' : 'information-circle-outline';
+
+  return (
+    <View style={[stylesBanner.banner, { borderColor: color, backgroundColor: theme.surfaceAlt }]}>
+      <Ionicons name={icon} size={20} color={color} />
+      <View style={{ flex: 1 }}>
+        <Text style={[stylesBanner.title, { color }]}>{title}</Text>
+        {detail ? <Text style={[stylesBanner.detail, { color: theme.textMuted }]}>{detail}</Text> : null}
+      </View>
+    </View>
+  );
+}
+
+const stylesBanner = StyleSheet.create({
+  banner: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    borderWidth: 1,
+    borderRadius: radius.sm,
+    padding: spacing.md,
+    marginTop: spacing.md,
+  },
+  title: { fontSize: 13, fontWeight: '800' },
+  detail: { fontSize: 12, marginTop: 3, lineHeight: 17 },
+});
+
 function SettingRow({
   icon,
   label,
@@ -211,7 +371,7 @@ function SettingRow({
   disabled = false,
   onChange,
 }: {
-  icon: React.ComponentProps<typeof Ionicons>['name'];
+  icon: ComponentProps<typeof Ionicons>['name'];
   label: string;
   description?: string;
   value: boolean;
@@ -227,7 +387,13 @@ function SettingRow({
         <Text style={styles.rowLabel}>{label}</Text>
         {description ? <Text style={styles.rowDescription}>{description}</Text> : null}
       </View>
-      <Switch value={value} disabled={disabled} onValueChange={onChange} trackColor={{ false: theme.border, true: theme.primary }} />
+      <Switch
+        value={value}
+        disabled={disabled}
+        onValueChange={onChange}
+        trackColor={{ false: theme.border, true: theme.primary }}
+        thumbColor={value ? '#FFFFFF' : theme.surface}
+      />
     </View>
   );
 }
@@ -238,12 +404,15 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
     content: { paddingHorizontal: spacing.md, paddingBottom: spacing.xl },
     header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.md },
     title: { color: theme.text, fontSize: 22, fontWeight: '800' },
+    subtitle: { color: theme.textMuted, fontSize: 12, marginTop: 2 },
+    card: { marginBottom: spacing.md },
     row: { flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.sm },
     rowLabel: { color: theme.text, fontWeight: '700', fontSize: 15 },
-    rowDescription: { color: theme.textMuted, fontSize: 12, marginTop: 3 },
+    rowDescription: { color: theme.textMuted, fontSize: 12, marginTop: 3, lineHeight: 17 },
+    actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.md },
     gap: { height: spacing.sm },
-    sectionTitle: { color: theme.text, fontSize: 15, fontWeight: '800', marginBottom: spacing.xs },
-    sectionBody: { color: theme.textMuted, fontSize: 12, lineHeight: 18 },
+    body: { color: theme.textMuted, fontSize: 12, lineHeight: 18 },
+    footnote: { color: theme.textMuted, fontSize: 11, marginTop: spacing.sm },
     version: { color: theme.textMuted, fontSize: 12, textAlign: 'center', marginTop: spacing.xl },
   });
 }

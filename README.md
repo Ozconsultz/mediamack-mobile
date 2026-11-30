@@ -2,9 +2,17 @@
 
 ![Mediamack banner](assets/banner.png)
 
-A WebView-free native Expo/React Native client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). Version **1.5.0** adds push reliability, BYOK AI provider switching, cross-site member discovery and local crash diagnostics. AI remains opt-in, never applies to private messages, and users can bring their own OpenRouter, Gemini or Hugging Face key stored in Android Keystore. Google/LinkedIn sign-in continues to reuse the website's already-registered OAuth callback, and bridge SSO tokens remain signed and stored separately.
+A WebView-free native Expo/React Native client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). Version **1.5.1** adds exact push failure reasons, an account-scoped test notification, a clearer Settings layout and bridge-verified cross-site messaging. AI remains opt-in, never applies to private messages, and users can bring their own OpenRouter, Gemini or Hugging Face key stored in Android Keystore. Google/LinkedIn sign-in continues to reuse the website's already-registered OAuth callback, and bridge SSO tokens remain signed and stored separately.
 
 The app is built for **direct APK distribution** from the website and third-party stores. Releases are published on GitHub and the app checks the GitHub Releases API for updates at launch.
+
+## v1.5.1 changelog
+
+- **Real push diagnostics:** registration now reports the actual cause (physical-device requirement, denied/blocked permission, missing project ID, token failure, or server rejection) instead of one generic message. Details are redacted and can be copied with the existing diagnostics report.
+- **Push test action:** when companion plugin `1.5.3+` advertises `features.pushTest`, Settings offers **Send test notification**. The server sends one Expo notification to the signed-in account's own devices only and returns no tokens or user data.
+- **Clearer Settings:** grouped Connection, Privacy, Notifications, App behaviour, Ad spaces and Maintenance sections with live capability status and actionable push buttons.
+- **Messaging actually goes live when the server does:** `/mediamack/v1/config` must keep `features.memberSearch` on, and the public bridge `/config` must advertise `features.memberSearch` and `features.conversationCreate` (bridge `0.5.0+`). Old cached capabilities are normalized safely.
+- Requires companion plugin `1.5.3` for the push test/feature flags and private bridge `0.5.0` for member search and conversation creation. Older servers still degrade gracefully; all new fields are optional.
 
 ## v1.5.0 changelog
 
@@ -12,7 +20,7 @@ The app is built for **direct APK distribution** from the website and third-part
 - **Richer chat UX:** unread conversation badges synced to the launcher badge, a **New message** action, long-press to share a bubble, “Sent” state for settled sends, read-on-open via the bridge, quick replies, date dividers and optimistic sends remain.
 - **Cross-site member search:** an opt-in **Messages → New message** flow searches public display names through the private bridge. The app never displays emails or private profile fields. Older bridges simply keep the feature hidden.
 - **BYOK AI providers:** Settings → **AI providers** adds Free/Pollinations, OpenRouter, Gemini and Hugging Face with clear setup instructions, key storage in `expo-secure-store`, save/remove and a test-connection action. No provider key is embedded in the APK. Private Messages remain excluded and buttons stay hidden until a BYOK key exists.
-- **Server kill switches:** `/mediamack/v1/config` may set `features.push`, `features.aiAssist` and `features.memberSearch`. Old servers keep v1.4.9 behaviour for push/AI; member search stays off until the bridge supports it.
+- **Server kill switches:** `/mediamack/v1/config` may set `features.push`, `features.pushTest`, `features.aiAssist` and `features.memberSearch`. Old servers keep v1.4.9 behaviour for push/AI; member search stays off until both plugins support it.
 - **Local diagnostics:** crash reports are saved locally with token/key/email redaction and can be shared or saved as a text file from Settings or the crash screen. Nothing is uploaded automatically.
 - No edits to WordPress core, the theme, existing plugins, Reviews Pro, BuddyNext, Jetonomy or WPMediaVerse. Additive contracts only; no direct writes to `bn_*`, `jt_*` or `mvs_*` tables.
 
@@ -76,7 +84,7 @@ The app is built for **direct APK distribution** from the website and third-part
 | Schema homepage | **Home** chips (e.g. `Article`, `Book`, `MusicRecording`, `SoftwareApplication`) and top reviewer/requester cards | Companion plugin `1.5.1+` for the complete case-sensitive `schemaCategories`, `schemaCards` and `/app/community-leaders`; falls back to the existing feed |
 | Native review form | **Write a review** shows server-defined criteria and submits location, proof URL and media IDs | Companion plugin `1.4.0+` for `/mediamack/v1/app/review-form` |
 | Review requests | **Reviews → REQUEST A REVIEW** and **View review requests**; fields change with the chosen schema | Companion plugin `1.5.2` for `GET /mediamack/v1/app/review-request-fields`, `POST /mediamack/v1/app/request-review` and richer public `GET /mediamack/v1/app/request-transparency` |
-| Messages and push | **Profile → Your account → Messages** → `/messages`, `/messages/new` and `/messages/[id]`; member search, unread badges, grouped bubbles, read-on-open and notification deep links | Companion `1.5.2` with `BRIDGE_SECRET`, bridge `0.4.1` for existing messages, and optional bridge `0.5.0` for member search/conversation creation; signed relay target configured on Gistwheel |
+| Messages and push | **Profile → Your account → Messages** → `/messages`, `/messages/new` and `/messages/[id]`; member search, unread badges, grouped bubbles, read-on-open and notification deep links | Companion `1.5.3` with `BRIDGE_SECRET` and `features.memberSearch`/`features.pushTest`, bridge `0.5.0` for member search/conversation creation/read receipts; signed relay target configured on Gistwheel |
 | Email OTP | **Login → Sign in with a one-time code** | Companion plugin `1.1.4+`; reuses Reviews Pro email login when available |
 | Google / LinkedIn | **Login** provider buttons | Companion plugin `1.1.4+`; site credentials already used by Reviews Pro. No provider app registration change is needed |
 | Passkey / Telegram | **Login** handoff buttons | Handoff URL in companion plugin settings or build-time env values; hidden when unavailable |
@@ -84,7 +92,7 @@ The app is built for **direct APK distribution** from the website and third-part
 | AI writing assist | **Settings → AI writing assist** and **AI providers and keys**, then “AI write” in public topic/review/request composers | Opt-in only; Pollinations needs no key; OpenRouter/Gemini/Hugging Face are BYOK; never used in Messages |
 | Ads | No ad rendering; no AdMob SDK and no ad crash surface | Ads are disabled at runtime; no action needed |
 
-> **Important:** installing a new APK is required for app-side changes. Companion plugin `1.5.2` is required for schema-specific review request fields, review requests, complete schema chips and signed push relay; private bridge plugin `0.4.1` on `gistwheel.com` is required for native topic post/reply, votes and all-message push. The optional `0.5.0` bridge contracts below add cross-site member search, conversation creation and read receipts. Older versions keep the old behaviour and hide unavailable features.
+> **Important:** installing a new APK is required for app-side changes. Companion plugin `1.5.3` is required for schema review requests, complete schema chips, signed push relay, feature flags and the push test; private bridge plugin `0.5.0` on `gistwheel.com` is required for native topics, all-message push, cross-site member search, conversation creation and read receipts. Older versions keep the old behaviour and hide unavailable features.
 
 ## Architecture
 
@@ -239,15 +247,15 @@ Ads are disabled in current releases. The AdMob SDK and ad-native module were re
 
 Push notifications are only registered when the companion plugin is detected and `features.push` is not explicitly false. Expo Push Service also requires an EAS project (`eas init`); on Android, Expo push delivery already uses **FCM**, and EAS manages the FCM credentials for both cloud and local builds. You do not need to add Firebase Auth, Firestore or a second backend. Firebase service-account JSON belongs on the server/CI only, never in the APK.
 
-Tokens stay on Mediamack; the Gistwheel bridge sends signed server-to-server relay requests to `/mediamack/v1/push/relay`, which targets the linked user's Expo token. The `mvs_message_sent` hook covers every new private message, including messages sent from the website. The app retries registration when it returns to the foreground, caches the last token, shows a real status in Settings and unregisters on sign-out. Verify both publish notifications and cross-site message notifications on a physical device — Expo Go and emulators cannot prove native push delivery. The existing OneSignal web-push plugin on the site is untouched.
+Tokens stay on Mediamack; the Gistwheel bridge sends signed server-to-server relay requests to `/mediamack/v1/push/relay`, which targets the linked user's Expo token. The `mvs_message_sent` hook covers every new private message, including messages sent from the website. The app retries registration when it returns to the foreground, caches the last token, shows the exact failure reason in Settings and unregisters on sign-out. Companion `1.5.3` adds **Send test notification**, which posts to the authenticated `/mediamack/v1/push/test` route and targets only the signed-in account. Verify both publish notifications and cross-site message notifications on a physical device — Expo Go and emulators cannot prove native push delivery. The existing OneSignal web-push plugin on the site is untouched.
 
 Firebase/FCM reduces polling and battery work because the OS delivers messages while the app is closed, but it does not replace app logic, sync read state, or create Telegram-style bubbles. True MessagingStyle grouping, quick replies and Android chat bubbles require a native config plugin and are deliberately deferred until basic delivery and deep links are proven.
 
 ## Releasing an APK
 
-1. Bump `version` in `app.json` and `package.json`, and increment `android.versionCode` in `app.json` (v1.5.0 uses `versionCode: 18`).
+1. Bump `version` in `app.json` and `package.json`, and increment `android.versionCode` in `app.json` (v1.5.1 uses `versionCode: 19`).
 2. Run `npx tsc --noEmit` and `npx expo export --platform android --output-dir dist`.
-3. Commit and push a tag: `git tag v1.5.0 && git push origin v1.5.0`.
+3. Commit and push a tag: `git tag v1.5.1 && git push origin v1.5.1`.
 4. `build-apk.yml` builds a signed ARM-only APK locally on GitHub Actions with EAS-managed credentials and attaches it to the GitHub release.
 5. If a tag already exists but the release asset is missing, run the workflow manually from `main`; it reads the version from `package.json` and attaches the APK to the matching release tag.
 

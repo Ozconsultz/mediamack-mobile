@@ -23,6 +23,7 @@ const FALLBACK: ServerCapabilities = {
   registration: false,
   pluginUploads: false,
   push: false,
+  pushTest: false,
   aiAssist: false,
   memberSearch: false,
 };

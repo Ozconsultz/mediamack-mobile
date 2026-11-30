@@ -1,6 +1,8 @@
+import { GISTWHEEL_API_ROOT } from './gistwheelFeed';
 import { requestData } from './http';
 
 const PLUGIN_NAMESPACE = 'mediamack/v1';
+const BRIDGE_NAMESPACE = 'gistwheel-bridge/v1';
 
 export interface ServerCapabilities {
   /** The optional Mediamack Mobile plugin is active. */
@@ -15,12 +17,16 @@ export interface ServerCapabilities {
   pluginUploads: boolean;
   /** Device token registration and send-on-publish require the plugin. */
   push: boolean;
+  /** The companion plugin exposes an authenticated account-scoped push test. */
+  pushTest: boolean;
   /** Optional writing assist can be disabled by remote config. */
   aiAssist: boolean;
   /** Cross-site member search requires the private bridge endpoint. */
   memberSearch: boolean;
   /** Remote configuration returned by the companion plugin. */
   config?: RemoteAppConfig;
+  /** Public capability summary returned by the private Gistwheel bridge. */
+  bridge?: BridgeAppConfig;
 }
 
 export interface RemoteProviderConfig {
@@ -47,6 +53,7 @@ export interface RemoteAppConfig {
     bridge?: boolean;
     messages?: boolean;
     push?: boolean;
+    pushTest?: boolean;
     aiAssist?: boolean;
     memberSearch?: boolean;
     reviews?: boolean;
@@ -74,6 +81,19 @@ export interface RemoteAppConfig {
   schemaCategories?: RemoteCategory[];
   /** First eight schema categories, matching the website homepage cards. */
   schemaCards?: RemoteCategory[];
+  [key: string]: unknown;
+}
+
+/** Public config from the private bridge. It contains no secrets or user data. */
+export interface BridgeAppConfig {
+  version?: string;
+  features?: {
+    memberSearch?: boolean;
+    conversationCreate?: boolean;
+    readReceipts?: boolean;
+    opaqueIdentity?: boolean;
+    [key: string]: boolean | undefined;
+  };
   [key: string]: unknown;
 }
 
@@ -108,6 +128,7 @@ const FALLBACK: ServerCapabilities = {
   registration: false,
   pluginUploads: false,
   push: false,
+  pushTest: false,
   aiAssist: false,
   memberSearch: false,
 };
@@ -122,14 +143,23 @@ export async function detectServerCapabilities(): Promise<ServerDetection> {
       root.authentication?.application_passwords ?? root.authentication?.['application-passwords'],
     );
 
-    let config: RemoteAppConfig | undefined;
-    if (plugin) {
-      try {
-        config = await requestData<RemoteAppConfig>({ path: '/mediamack/v1/config', timeoutMs: 15000 });
-      } catch {
-        config = undefined;
-      }
-    }
+    // Fetch both public configs in parallel. The bridge lives on another
+    // WordPress site, and neither call needs an app token.
+    const [config, bridge] = await Promise.all([
+      plugin
+        ? requestData<RemoteAppConfig>({ path: '/mediamack/v1/config', timeoutMs: 15000 }).catch(
+            () => undefined,
+          )
+        : Promise.resolve(undefined),
+      requestData<BridgeAppConfig>({
+        path: `/${BRIDGE_NAMESPACE}/config`,
+        baseUrl: GISTWHEEL_API_ROOT,
+        timeoutMs: 15000,
+      }).catch(() => undefined),
+    ]);
+
+    const bridgeMessaging =
+      bridge?.features?.memberSearch === true && bridge?.features?.conversationCreate === true;
 
     return {
       status: 'detected',
@@ -142,10 +172,15 @@ export async function detectServerCapabilities(): Promise<ServerDetection> {
         // Old servers keep the v1.4.9 behaviour; a server can opt out with an
         // explicit false flag without forcing an APK release.
         push: plugin && config?.features?.push !== false,
+        // Only a companion plugin that explicitly advertises the endpoint may
+        // show the test button; older servers return 404.
+        pushTest: Boolean(config?.features?.pushTest),
         aiAssist: plugin && config?.features?.aiAssist !== false,
-        // New cross-site directory endpoint is opt-in until the bridge ships it.
-        memberSearch: Boolean(config?.features?.memberSearch),
+        // Both plugins must advertise cross-site messaging. This keeps the new
+        // message button hidden until bridge 0.5.0 is actually deployed.
+        memberSearch: plugin && config?.features?.memberSearch !== false && bridgeMessaging,
         config,
+        bridge,
       },
     };
   } catch {

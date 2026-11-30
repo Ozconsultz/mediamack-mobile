@@ -56,6 +56,7 @@ export function getCachedServerCapabilities(): ServerCapabilities | undefined {
     return {
       ...(value as ServerCapabilities),
       aiAssist: typeof value.aiAssist === 'boolean' ? value.aiAssist : Boolean(value.plugin),
+      pushTest: typeof value.pushTest === 'boolean' ? value.pushTest : false,
       memberSearch:
         typeof value.memberSearch === 'boolean' ? value.memberSearch : false,
     };

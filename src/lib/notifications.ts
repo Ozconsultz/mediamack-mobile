@@ -3,11 +3,87 @@ import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import { Linking, Platform } from 'react-native';
 import { EAS_PROJECT_ID } from '@/config';
-import { requestData } from './http';
+import { ApiError, requestData } from './http';
 import { mmkv } from './mmkv';
 import { STORAGE_KEYS, StoredNotification, storeNotification } from './storage';
 
+export type PushIssueCode =
+  | 'device-unsupported'
+  | 'permission-denied'
+  | 'permission-blocked'
+  | 'project-id-missing'
+  | 'token-failed'
+  | 'server-registration-failed'
+  | 'no-token';
+
+/** A redacted, user-readable reason why push setup did not complete. */
+export interface PushIssue {
+  code: PushIssueCode;
+  message: string;
+  detail?: string;
+  at: string;
+}
+
+export interface PushTokenResult {
+  token?: string;
+  issue?: PushIssue;
+}
+
+export interface PushTestResult {
+  sent: boolean;
+  message: string;
+}
+
 configureHandler();
+
+export function makePushIssue(
+  code: PushIssueCode,
+  message: string,
+  detail?: unknown,
+): PushIssue {
+  const clean = redactDetail(detail);
+  return {
+    code,
+    message,
+    ...(clean ? { detail: clean } : {}),
+    at: new Date().toISOString(),
+  };
+}
+
+/** Converts request failures into diagnostics without leaking token material. */
+export function pushIssueFromError(
+  error: unknown,
+  code: PushIssueCode = 'server-registration-failed',
+): PushIssue {
+  if (error instanceof ApiError) {
+    const message =
+      error.status === 401
+        ? 'Your session expired. Sign in again to register this device.'
+        : error.status === 404
+          ? 'This website does not support push registration yet. Ask the site owner to update the companion plugin.'
+          : error.message || 'The server rejected push registration.';
+    return makePushIssue(code, message, error.status ? `HTTP ${error.status}` : undefined);
+  }
+  const message = error instanceof Error ? error.message : 'An unexpected error occurred.';
+  return makePushIssue(code, message, error);
+}
+
+function redactDetail(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  let text: string;
+  try {
+    text = value instanceof Error ? value.message : typeof value === 'string' ? value : JSON.stringify(value);
+  } catch {
+    return undefined;
+  }
+  if (!text) return undefined;
+  text = text
+    .replace(/ExponentPushToken\[[^\]]+\]/g, 'ExponentPushToken[redacted]')
+    .replace(/ExpoPushToken\[[^\]]+\]/g, 'ExpoPushToken[redacted]')
+    .replace(/\bgmu_[A-Za-z0-9_-]{8,}\b/g, 'gmu_[redacted]')
+    .replace(/\b[A-Fa-f0-9]{32,}\b/g, '[redacted]');
+  return text.slice(0, 400);
+}
 
 function configureHandler() {
   try {
@@ -47,27 +123,67 @@ async function ensureAndroidChannels(): Promise<void> {
   }
 }
 
-/** Requests permission and returns an Expo push token, or null when unavailable. */
-export async function registerForPushNotifications(): Promise<string | null> {
-  if (!Device.isDevice || Platform.OS === 'web') return null;
+/**
+ * Requests permission and returns a token, or the exact reason setup failed.
+ * No token or secret is ever included in an issue detail.
+ */
+export async function registerForPushNotifications(): Promise<PushTokenResult> {
+  if (Platform.OS === 'web') {
+    return { issue: makePushIssue('device-unsupported', 'Push notifications are not available on web.') };
+  }
+  if (!Device.isDevice) {
+    return {
+      issue: makePushIssue(
+        'device-unsupported',
+        'Push notifications require a physical Android device.',
+      ),
+    };
+  }
 
   await ensureAndroidChannels();
 
-  let status = (await Notifications.getPermissionsAsync()).status;
-  if (status !== 'granted') {
-    status = (await Notifications.requestPermissionsAsync()).status;
+  let permission: Awaited<ReturnType<typeof Notifications.getPermissionsAsync>>;
+  try {
+    permission = await Notifications.getPermissionsAsync();
+    if (permission.status !== 'granted') {
+      permission = await Notifications.requestPermissionsAsync();
+    }
+  } catch (error) {
+    return { issue: pushIssueFromError(error, 'permission-denied') };
   }
-  if (status !== 'granted') return null;
+
+  if (permission.status !== 'granted') {
+    const blocked = permission.canAskAgain === false;
+    return {
+      issue: makePushIssue(
+        blocked ? 'permission-blocked' : 'permission-denied',
+        blocked
+          ? 'Notifications are blocked for Mediamack. Allow them in Android settings, then retry.'
+          : 'Notification permission was not granted. Allow notifications, then retry.',
+        permission.status,
+      ),
+    };
+  }
 
   const projectId = EAS_PROJECT_ID || Constants.expoConfig?.extra?.eas?.projectId;
+  if (!projectId || projectId.startsWith('00000000')) {
+    return {
+      issue: makePushIssue(
+        'project-id-missing',
+        'This build has no push project ID. Reinstall the signed APK from the latest release.',
+      ),
+    };
+  }
+
   try {
-    const token = await Notifications.getExpoPushTokenAsync(
-      projectId && !projectId.startsWith('00000000') ? { projectId } : undefined,
-    );
+    const token = await Notifications.getExpoPushTokenAsync({ projectId });
+    if (!token?.data) {
+      return { issue: makePushIssue('token-failed', 'The push service did not return a device token.') };
+    }
     mmkv.set(STORAGE_KEYS.pushToken, token.data);
-    return token.data;
-  } catch {
-    return null;
+    return { token: token.data };
+  } catch (error) {
+    return { issue: pushIssueFromError(error, 'token-failed') };
   }
 }
 
@@ -88,6 +204,26 @@ export async function syncPushToken(token: string): Promise<void> {
     auth: true,
     body: { token, platform: Platform.OS },
   });
+}
+
+/** Sends one account-scoped test notification through the companion plugin. */
+export async function sendTestPush(): Promise<PushTestResult> {
+  const response = await requestData<{ sent?: boolean; accepted?: number }>({
+    path: '/mediamack/v1/push/test',
+    method: 'POST',
+    auth: true,
+    body: {},
+    timeoutMs: 20000,
+  });
+  const sent = Boolean(
+    response?.sent || (typeof response?.accepted === 'number' && response.accepted > 0),
+  );
+  return {
+    sent,
+    message: sent
+      ? 'The push service accepted the test notification. It should appear on this device shortly.'
+      : 'The push service did not accept the test notification.',
+  };
 }
 
 export async function unregisterPushToken(): Promise<void> {

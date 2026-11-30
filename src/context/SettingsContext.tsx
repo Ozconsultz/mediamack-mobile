@@ -6,9 +6,14 @@ import { useServer } from './ServerContext';
 import { authenticateWithBiometrics, isBiometricAvailable, watchAppBackground } from '@/lib/biometric';
 import {
   getCachedPushToken,
+  makePushIssue,
+  pushIssueFromError,
   registerForPushNotifications,
+  sendTestPush,
   syncPushToken,
   unregisterPushToken,
+  type PushIssue,
+  type PushTestResult,
 } from '@/lib/notifications';
 import { getSettings, saveSettings, type AppSettings } from '@/lib/storage';
 
@@ -20,7 +25,11 @@ interface SettingsContextValue {
   biometricAvailable: boolean;
   locked: boolean;
   pushStatus: PushSetupStatus;
+  /** Null when push is idle or fully registered. */
+  pushIssue: PushIssue | null;
+  pushCheckedAt?: string;
   retryPushRegistration: () => Promise<void>;
+  testPush: () => Promise<PushTestResult>;
   update: (patch: Partial<AppSettings>) => Promise<void>;
   unlock: () => Promise<boolean>;
   lock: () => void;
@@ -45,6 +54,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [biometricAvailable, setBiometricAvailable] = useState(false);
   const [locked, setLocked] = useState(false);
   const [pushStatus, setPushStatus] = useState<PushSetupStatus>('idle');
+  const [pushIssue, setPushIssue] = useState<PushIssue | null>(null);
+  const [pushCheckedAt, setPushCheckedAt] = useState<string | undefined>();
 
   useEffect(() => {
     let active = true;
@@ -66,20 +77,42 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   }, [settings.biometricLock, biometricAvailable]);
 
   const attemptPushRegistration = useCallback(async () => {
-    if (!authReady || !user || !settings.notificationsEnabled || !capabilities.push) {
+    const checkedAt = new Date().toISOString();
+    if (!authReady || !user) {
       setPushStatus('idle');
+      setPushIssue(null);
       return;
     }
+    if (!capabilities.push || !settings.notificationsEnabled) {
+      setPushStatus('idle');
+      setPushIssue(null);
+      return;
+    }
+
     setPushStatus('registering');
+    setPushIssue(null);
+    setPushCheckedAt(checkedAt);
     try {
-      const token = (await registerForPushNotifications()) ?? getCachedPushToken();
+      const result = await registerForPushNotifications();
+      if (result.issue) {
+        setPushIssue({ ...result.issue, at: checkedAt });
+        setPushStatus('error');
+        return;
+      }
+      const token = result.token ?? getCachedPushToken();
       if (!token) {
+        setPushIssue({
+          ...makePushIssue('no-token', 'No device token is available. Reopen the app and retry.'),
+          at: checkedAt,
+        });
         setPushStatus('error');
         return;
       }
       await syncPushToken(token);
       setPushStatus('ready');
-    } catch {
+      setPushIssue(null);
+    } catch (error) {
+      setPushIssue({ ...pushIssueFromError(error), at: checkedAt });
       setPushStatus('error');
     }
   }, [authReady, user?.id, settings.notificationsEnabled, capabilities.push]);
@@ -100,6 +133,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     if (user || !authReady) return;
     if (getCachedPushToken()) void unregisterPushToken();
     setPushStatus('idle');
+    setPushIssue(null);
+    setPushCheckedAt(undefined);
   }, [user, authReady]);
 
   const update = useCallback(async (patch: Partial<AppSettings>) => {
@@ -118,6 +153,15 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     return ok;
   }, []);
 
+  const testPush = useCallback(async (): Promise<PushTestResult> => {
+    if (pushStatus !== 'ready') {
+      throw new Error('Complete push setup before sending a test notification.');
+    }
+    const result = await sendTestPush();
+    if (!result.sent) throw new Error(result.message);
+    return result;
+  }, [pushStatus]);
+
   const value = useMemo(
     () => ({
       settings,
@@ -125,12 +169,27 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       biometricAvailable,
       locked,
       pushStatus,
+      pushIssue,
+      pushCheckedAt,
       retryPushRegistration: attemptPushRegistration,
+      testPush,
       update,
       unlock,
       lock: () => setLocked(true),
     }),
-    [settings, ready, biometricAvailable, locked, pushStatus, attemptPushRegistration, update, unlock],
+    [
+      settings,
+      ready,
+      biometricAvailable,
+      locked,
+      pushStatus,
+      pushIssue,
+      pushCheckedAt,
+      attemptPushRegistration,
+      testPush,
+      update,
+      unlock,
+    ],
   );
 
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>;
