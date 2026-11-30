@@ -39,8 +39,11 @@ export function getCachedServerCapabilities(): ServerCapabilities | undefined {
   try {
     const raw = mmkv.getString(STORAGE_KEYS.serverCapabilities);
     if (!raw) return undefined;
-    const value = JSON.parse(raw) as ServerCapabilities;
+    const value = JSON.parse(raw) as Partial<ServerCapabilities>;
     if (!value || typeof value !== 'object') return undefined;
+    // Only the original flags are required: capabilities cached by v1.4.9 do
+    // not know about the new optional flags. Missing values get safe defaults
+    // instead of discarding a good cache and briefly flipping login mode.
     const flags = [
       'plugin',
       'applicationPasswords',
@@ -48,11 +51,14 @@ export function getCachedServerCapabilities(): ServerCapabilities | undefined {
       'registration',
       'pluginUploads',
       'push',
-      'aiAssist',
-      'memberSearch',
     ] as const;
     if (!flags.every((flag) => typeof value[flag] === 'boolean')) return undefined;
-    return value;
+    return {
+      ...(value as ServerCapabilities),
+      aiAssist: typeof value.aiAssist === 'boolean' ? value.aiAssist : Boolean(value.plugin),
+      memberSearch:
+        typeof value.memberSearch === 'boolean' ? value.memberSearch : false,
+    };
   } catch {
     return undefined;
   }
