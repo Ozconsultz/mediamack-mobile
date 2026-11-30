@@ -35,6 +35,11 @@ export interface PushTestResult {
   message: string;
 }
 
+export interface PushSyncResult {
+  registered: boolean;
+  message?: string;
+}
+
 configureHandler();
 
 export function makePushIssue(
@@ -207,14 +212,46 @@ export function getCachedPushToken(): string | undefined {
   }
 }
 
+/**
+ * Watches for Expo token rotation and caches the replacement immediately.
+ * The callback is responsible for re-registering it on the server.
+ */
+export function watchPushTokenRotation(onToken: (token: string) => void): () => void {
+  const api = Notifications as unknown as {
+    addPushTokenListener?: (
+      listener: (token: { data?: string } | null | undefined) => void,
+    ) => { remove: () => void };
+  };
+  if (typeof api.addPushTokenListener !== 'function') return () => undefined;
+
+  const subscription = api.addPushTokenListener((token) => {
+    const next = firstString(token?.data);
+    if (!next) return;
+    mmkv.set(STORAGE_KEYS.pushToken, next);
+    onToken(next);
+  });
+  return () => subscription.remove();
+}
+
 /** Sends the token to WordPress so the server can deliver notifications. */
-export async function syncPushToken(token: string): Promise<void> {
-  await requestData({
+export async function syncPushToken(token: string): Promise<PushSyncResult> {
+  const response = await requestData<{
+    registered?: unknown;
+    success?: unknown;
+    message?: unknown;
+    error?: unknown;
+  }>({
     path: '/mediamack/v1/push/register',
     method: 'POST',
     auth: true,
     body: { token, platform: Platform.OS },
   });
+  const registered = response?.registered === true || response?.success === true;
+  const message =
+    firstString(response?.message) ||
+    firstString(response?.error) ||
+    (registered ? undefined : 'The server did not confirm device registration.');
+  return { registered, ...(message ? { message } : {}) };
 }
 
 /** Sends one account-scoped test notification through the companion plugin. */
@@ -395,14 +432,19 @@ export async function clearNotificationBadge(): Promise<void> {
 }
 
 /** Stores received notifications locally and routes taps to the provided handler. */
-export function startNotificationListeners(onTap?: (url?: string) => void): () => void {
+export function startNotificationListeners(
+  onTap?: (url?: string) => void,
+  onReceived?: (data?: Record<string, unknown>) => void,
+): () => void {
   const received = Notifications.addNotificationReceivedListener((notification) => {
     const content = notification.request.content;
+    const data = content.data as Record<string, unknown> | undefined;
+    onReceived?.(data);
     const item: StoredNotification = {
       id: notification.request.identifier,
       title: content.title ?? '',
       body: content.body ?? '',
-      url: notificationUrl(content.data as Record<string, unknown> | undefined),
+      url: notificationUrl(data),
       receivedAt: new Date().toISOString(),
       read: false,
     };

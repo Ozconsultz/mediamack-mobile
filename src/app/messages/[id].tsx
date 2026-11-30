@@ -59,7 +59,19 @@ type ThreadRow =
       mine: boolean;
       name: string;
       grouped: boolean;
+      tail: boolean;
     };
+
+interface ThreadEntry {
+  message: BridgeMessage;
+  at: number;
+  day: string;
+  mine: boolean;
+  senderId: string;
+  name: string;
+}
+
+type DeliveryIcon = 'time-outline' | 'checkmark' | 'checkmark-done';
 
 export default function MessageThreadScreen() {
   const params = useLocalSearchParams<{ id: string }>();
@@ -304,7 +316,7 @@ export default function MessageThreadScreen() {
                     mine={row.mine}
                     name={row.name}
                     grouped={row.grouped}
-                    currentUserId={currentUserId}
+                    tail={row.tail}
                   />
                 ),
               )}
@@ -322,23 +334,21 @@ export default function MessageThreadScreen() {
             </ScrollView>
 
             <View style={styles.composer}>
-              <View style={styles.quickReplies}>
-                {QUICK_REPLIES.map((reply) => (
-                  <Pressable
-                    key={reply.label}
-                    onPress={() =>
-                      setDraft((current) =>
-                        current.trim() ? `${current.trim()} ${reply.text}` : reply.text,
-                      )
-                    }
-                    style={styles.quickReply}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Insert ${reply.label} reply`}
-                  >
-                    <Text style={styles.quickReplyText}>{reply.label}</Text>
-                  </Pressable>
-                ))}
-              </View>
+              {draft.trim() ? null : (
+                <View style={styles.quickReplies}>
+                  {QUICK_REPLIES.map((reply) => (
+                    <Pressable
+                      key={reply.label}
+                      onPress={() => setDraft(reply.text)}
+                      style={styles.quickReply}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Insert ${reply.label} reply`}
+                    >
+                      <Text style={styles.quickReplyText}>{reply.label}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              )}
               <TextInput
                 value={draft}
                 onChangeText={setDraft}
@@ -376,51 +386,87 @@ function buildThreadRows(
 ): ThreadRow[] {
   const rows: ThreadRow[] = [];
   let lastDay = '';
-  let previous: { mine: boolean; sender: string; at: number } | null = null;
-  const safeMessages = asArray<BridgeMessage>(messages);
 
-  safeMessages.forEach((raw, index) => {
+  const entries: ThreadEntry[] = [];
+  asArray<BridgeMessage>(messages).forEach((raw, index) => {
     const message = normalizeBridgeMessage(raw, currentUserId, `row-${index}`);
     if (!message) return;
 
     const at = parseTime(message.createdAt);
-    const day = at ? localDayKey(at) : 'unknown';
-    if (day !== lastDay) {
-      rows.push({ kind: 'divider', id: `day-${day}-${index}`, label: dayLabel(at, day) });
-      lastDay = day;
-      previous = null;
-    }
-
-    const mine = isMineMessage(message, currentUserId);
     const author = asRecord(message.author);
-    const senderId =
-      readText(author.id ?? (message as { sender_id?: unknown }).sender_id ?? (message as { senderId?: unknown }).senderId) ||
-      'unknown';
-    const grouped =
-      previous !== null &&
-      previous.mine === mine &&
-      previous.sender === senderId &&
-      at > 0 &&
-      at - previous.at < 5 * 60 * 1000;
-
-    rows.push({
-      kind: 'message',
-      id: `message-${String(message.id)}-${index}`,
+    entries.push({
       message,
-      mine,
-      name: mine
+      at,
+      day: at ? localDayKey(at) : 'unknown',
+      mine: isMineMessage(message, currentUserId),
+      senderId:
+        readText(
+          author.id ??
+            (message as { sender_id?: unknown }).sender_id ??
+            (message as { senderId?: unknown }).senderId,
+        ) || 'unknown',
+      name: isMineMessage(message, currentUserId)
         ? 'You'
         : readText(author.displayName) ||
           readText(author.name) ||
           readText((message as { author_name?: unknown }).author_name) ||
           readText((message as { sender_name?: unknown }).sender_name) ||
           'Member',
-      grouped,
     });
-    previous = { mine, sender: senderId, at };
+  });
+
+  entries.forEach((entry, index) => {
+    if (entry.day !== lastDay) {
+      rows.push({
+        kind: 'divider',
+        id: `day-${entry.day}-${index}`,
+        label: dayLabel(entry.at, entry.day),
+      });
+      lastDay = entry.day;
+    }
+
+    const previous = entries[index - 1];
+    const next = entries[index + 1];
+    const sameGroup = (other?: ThreadEntry) =>
+      Boolean(
+        other &&
+          other.day === entry.day &&
+          other.mine === entry.mine &&
+          other.senderId === entry.senderId &&
+          other.at > 0 &&
+          entry.at > 0 &&
+          Math.abs(other.at - entry.at) < 5 * 60 * 1000,
+      );
+
+    rows.push({
+      kind: 'message',
+      id: `message-${String(entry.message.id)}-${index}`,
+      message: entry.message,
+      mine: entry.mine,
+      name: entry.name,
+      grouped: sameGroup(previous),
+      tail: !sameGroup(next),
+    });
   });
 
   return rows;
+}
+
+function hasReadReceipt(message: BridgeMessage): boolean {
+  const record = asRecord(message);
+  const viewer = asRecord(record.viewerState ?? record.viewer_state ?? record.viewer);
+  const values = [
+    record.readAt,
+    record.read_at,
+    record.seenAt,
+    record.seen_at,
+    viewer.readAt,
+    viewer.read_at,
+    viewer.read,
+    viewer.seen,
+    viewer.isRead,
+  ];
+  return values.some((value) => value === true || (typeof value === 'string' && value.length > 0));
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -499,13 +545,13 @@ function MessageBubble({
   mine,
   name,
   grouped,
-  currentUserId,
+  tail,
 }: {
   message: BridgeMessage;
   mine: boolean;
   name: string;
   grouped: boolean;
-  currentUserId?: number;
+  tail: boolean;
 }) {
   const theme = useAppTheme();
   const styles = makeStyles(theme);
@@ -522,6 +568,15 @@ function MessageBubble({
       })
     : '';
   const pending = Boolean((message as { pending?: boolean }).pending);
+  const read = !pending && mine && hasReadReceipt(message);
+  const deliveryIcon: DeliveryIcon | undefined = pending
+    ? 'time-outline'
+    : mine
+      ? read
+        ? 'checkmark-done'
+        : 'checkmark'
+      : undefined;
+  const deliveryLabel = pending ? 'Sending…' : mine ? (read ? 'Read' : 'Sent') : undefined;
   const avatarUri = readText(author.avatarUrl) || undefined;
 
   return (
@@ -531,22 +586,39 @@ function MessageBubble({
         styles.bubbleRow,
         mine ? styles.mineRow : null,
         grouped ? styles.groupedRow : null,
+        tail ? styles.tailRow : null,
         pending ? styles.pendingRow : null,
       ]}
     >
       {!mine && !grouped ? <Avatar name={name} uri={avatarUri} size={28} /> : null}
       {!mine && grouped ? <View style={styles.avatarSpacer} /> : null}
-      <View style={[styles.bubble, mine ? styles.mineBubble : null]}>
+      <View
+        style={[
+          styles.bubble,
+          mine ? styles.mineBubble : styles.theirBubble,
+          !mine && grouped ? styles.theirGrouped : null,
+          !mine && tail ? styles.theirTail : null,
+          mine && grouped ? styles.mineGrouped : null,
+          mine && tail ? styles.mineTail : null,
+        ]}
+      >
         {!mine && !grouped ? <Text style={styles.sender}>{name}</Text> : null}
         <Text style={mine ? styles.mineText : styles.theirText}>{text}</Text>
-        <View style={styles.bubbleMeta}>
-          {pending ? (
-            <Text style={styles.pendingText}>Sending…</Text>
-          ) : mine ? (
-            <Text style={styles.pendingText}>Sent</Text>
-          ) : null}
-          {time ? <Text style={mine ? styles.mineTime : styles.time}>{time}</Text> : null}
-        </View>
+        {tail && (deliveryIcon || time) ? (
+          <View style={styles.bubbleMeta}>
+            {deliveryIcon ? (
+              <Ionicons
+                name={deliveryIcon}
+                size={12}
+                color={mine ? 'rgba(255,255,255,0.82)' : theme.textMuted}
+              />
+            ) : null}
+            {deliveryLabel ? (
+              <Text style={mine ? styles.mineTime : styles.pendingText}>{deliveryLabel}</Text>
+            ) : null}
+            {time ? <Text style={mine ? styles.mineTime : styles.time}>{time}</Text> : null}
+          </View>
+        ) : null}
       </View>
     </Pressable>
   );
@@ -571,27 +643,33 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
       paddingVertical: 4,
       overflow: 'hidden',
     },
-    bubbleRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm, marginBottom: spacing.md },
-    groupedRow: { marginTop: -spacing.sm, marginBottom: spacing.sm },
-    pendingRow: { opacity: 0.65 },
+    bubbleRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm, marginBottom: 8 },
+    groupedRow: { marginTop: -4, marginBottom: 8 },
+    tailRow: { marginBottom: spacing.md },
+    pendingRow: { opacity: 0.7 },
     mineRow: { justifyContent: 'flex-end' },
     avatarSpacer: { width: 28 },
     bubble: {
-      maxWidth: '78%',
+      maxWidth: '82%',
       backgroundColor: theme.surface,
       borderWidth: 1,
       borderColor: theme.border,
-      borderRadius: radius.md,
+      borderRadius: radius.lg,
       paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm,
+      paddingVertical: 10,
     },
+    theirBubble: { backgroundColor: theme.surface, borderColor: theme.border },
     mineBubble: { backgroundColor: theme.primary, borderColor: theme.primary },
+    theirGrouped: { borderTopLeftRadius: 4 },
+    theirTail: { borderBottomLeftRadius: 4 },
+    mineGrouped: { borderTopRightRadius: 4 },
+    mineTail: { borderBottomRightRadius: 4 },
     sender: { color: theme.textMuted, fontSize: 11, marginBottom: 3 },
     theirText: { color: theme.text, fontSize: 14, lineHeight: 20 },
     mineText: { color: '#FFFFFF', fontSize: 14, lineHeight: 20 },
-    bubbleMeta: { flexDirection: 'row', gap: spacing.sm, marginTop: 3 },
+    bubbleMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4, marginTop: 4 },
     time: { color: theme.textMuted, fontSize: 10 },
-    mineTime: { color: 'rgba(255,255,255,0.75)', fontSize: 10 },
+    mineTime: { color: 'rgba(255,255,255,0.78)', fontSize: 10 },
     pendingText: { color: theme.textMuted, fontSize: 10, fontStyle: 'italic' },
     empty: { color: theme.textMuted, textAlign: 'center', marginTop: spacing.xl },
     sendError: { marginBottom: spacing.sm, gap: 4 },
@@ -621,7 +699,7 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
       maxHeight: 120,
       borderWidth: 1,
       borderColor: theme.border,
-      borderRadius: radius.md,
+      borderRadius: radius.lg,
       backgroundColor: theme.surface,
       color: theme.text,
       paddingHorizontal: spacing.md,

@@ -1,6 +1,7 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { Linking } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { LockOverlay } from '@/components/LockOverlay';
 import { OfflineBanner } from '@/components/OfflineBanner';
@@ -18,6 +19,7 @@ import { useAppTheme } from '@/theme';
 
 function RootNavigator() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const theme = useAppTheme();
 
   useEffect(() => {
@@ -35,6 +37,11 @@ function RootNavigator() {
     return () => subscription.remove();
   }, [router]);
 
+  const refreshIncomingNotification = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ['bridge-threads'] });
+    void queryClient.invalidateQueries({ queryKey: ['bridge-thread'] });
+  }, [queryClient]);
+
   useEffect(() => {
     const routeNotification = (url?: string) => {
       if (!url) return;
@@ -47,10 +54,10 @@ function RootNavigator() {
       if (safeWebUrl(url)) void openExternalUrl(url);
     };
 
-    const unsubscribe = startNotificationListeners(routeNotification);
+    const unsubscribe = startNotificationListeners(routeNotification, refreshIncomingNotification);
     void getInitialNotificationUrl().then(routeNotification);
     return unsubscribe;
-  }, [router]);
+  }, [router, refreshIncomingNotification]);
 
   return (
     <>

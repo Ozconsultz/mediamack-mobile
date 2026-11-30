@@ -12,6 +12,7 @@ import {
   sendTestPush,
   syncPushToken,
   unregisterPushToken,
+  watchPushTokenRotation,
   type PushIssue,
   type PushTestResult,
 } from '@/lib/notifications';
@@ -76,9 +77,34 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     return watchAppBackground(() => setLocked(true));
   }, [settings.biometricLock, biometricAvailable]);
 
+  const syncTokenAndMarkReady = useCallback(async (token: string, checkedAt = new Date().toISOString()) => {
+    setPushStatus('registering');
+    setPushIssue(null);
+    setPushCheckedAt(checkedAt);
+    try {
+      const result = await syncPushToken(token);
+      if (!result.registered) {
+        setPushIssue({
+          ...makePushIssue(
+            'server-registration-failed',
+            result.message || 'The server did not confirm device registration.',
+          ),
+          at: checkedAt,
+        });
+        setPushStatus('error');
+        return;
+      }
+      setPushStatus('ready');
+      setPushIssue(null);
+    } catch (error) {
+      setPushIssue({ ...pushIssueFromError(error), at: checkedAt });
+      setPushStatus('error');
+    }
+  }, []);
+
   const attemptPushRegistration = useCallback(async () => {
     const checkedAt = new Date().toISOString();
-    if (!authReady || !user) {
+    if (!ready || !authReady || !user) {
       setPushStatus('idle');
       setPushIssue(null);
       return;
@@ -108,18 +134,39 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         setPushStatus('error');
         return;
       }
-      await syncPushToken(token);
-      setPushStatus('ready');
-      setPushIssue(null);
+      await syncTokenAndMarkReady(token, checkedAt);
     } catch (error) {
       setPushIssue({ ...pushIssueFromError(error), at: checkedAt });
       setPushStatus('error');
     }
-  }, [authReady, user?.id, settings.notificationsEnabled, capabilities.push]);
+  }, [
+    ready,
+    authReady,
+    user?.id,
+    capabilities.push,
+    settings.notificationsEnabled,
+    syncTokenAndMarkReady,
+  ]);
 
   useEffect(() => {
     void attemptPushRegistration();
   }, [attemptPushRegistration]);
+
+  useEffect(() => {
+    if (!ready || !authReady || !user || !capabilities.push || !settings.notificationsEnabled) {
+      return;
+    }
+    return watchPushTokenRotation((token) => {
+      void syncTokenAndMarkReady(token);
+    });
+  }, [
+    ready,
+    authReady,
+    user?.id,
+    capabilities.push,
+    settings.notificationsEnabled,
+    syncTokenAndMarkReady,
+  ]);
 
   useEffect(() => {
     if (!settings.notificationsEnabled || !capabilities.push) return;
@@ -145,6 +192,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     await saveSettings(next);
     setSettings(next);
     if (patch.biometricLock === false) setLocked(false);
+    if (patch.notificationsEnabled === false) {
+      await unregisterPushToken();
+      setPushStatus('idle');
+      setPushIssue(null);
+      setPushCheckedAt(undefined);
+    }
   }, [settings]);
 
   const unlock = useCallback(async () => {
