@@ -22,6 +22,7 @@ import {
   ensureBridgeToken,
   friendlyBridgeError,
   searchBridgeMembers,
+  sendBridgeMessage,
   type BridgeDirectoryMember,
 } from '@/lib/bridge';
 import { spacing, useAppTheme } from '@/theme';
@@ -82,14 +83,33 @@ export default function NewMessageScreen() {
   });
 
   const start = useMutation({
-    mutationFn: (member: BridgeDirectoryMember) =>
-      createBridgeConversation({
-        recipientId: member.id ?? '',
-        initialMessage: firstMessage,
-      }),
-    onSuccess: async (id) => {
+    mutationFn: async (member: BridgeDirectoryMember) => {
+      // Create the thread first, then send the first message as a separate
+      // step. Older combined endpoints can fail after the thread exists and
+      // falsely report that the whole conversation was not created.
+      const id = await createBridgeConversation({ recipientId: member.id ?? '' });
+      const content = firstMessage.trim();
+      if (!content) return { id, firstMessageFailed: false, detail: undefined };
+      try {
+        await sendBridgeMessage({ conversationId: id, content });
+        return { id, firstMessageFailed: false, detail: undefined };
+      } catch (error) {
+        return {
+          id,
+          firstMessageFailed: true,
+          detail: friendlyBridgeError(error, 'The first message could not be sent.'),
+        };
+      }
+    },
+    onSuccess: async (result) => {
       await queryClient.invalidateQueries({ queryKey: ['bridge-threads'] });
-      router.replace(`/messages/${id}`);
+      router.replace(`/messages/${result.id}`);
+      if (result.firstMessageFailed) {
+        Alert.alert(
+          'Chat opened',
+          `The conversation was created, but your first message was not sent. You can retry it inside the chat. ${result.detail ?? ''}`.trim(),
+        );
+      }
     },
     onError: (error) => {
       Alert.alert(

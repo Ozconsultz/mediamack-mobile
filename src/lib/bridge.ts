@@ -3,7 +3,7 @@
 import { upgradeBridgeSession } from './auth';
 import { GISTWHEEL_API_ROOT } from './gistwheelFeed';
 import { decodeEntities, sanitizeArticleHtml, stripHtml } from './html';
-import { requestData } from './http';
+import { ApiError, requestData } from './http';
 import { getBridgeToken } from './token';
 
 const NS = '/gistwheel-bridge/v1';
@@ -183,6 +183,14 @@ const BRIDGE_ERROR_CODES = [
   'gmb_unauthorized',
   'mm_unauthorized',
   'gmb_bridge_token_expired',
+  'gmb_invalid_participant',
+  'gmb_participant_not_found',
+  'gmb_recipient_required',
+  'gmb_conversation_create_failed',
+  'gmb_upstream_http_error',
+  'gmb_empty_message',
+  'gmb_directory_unavailable',
+  'mvs_unauthorized',
 ] as const;
 
 function bridgeErrorCode(error: unknown): string | undefined {
@@ -191,13 +199,35 @@ function bridgeErrorCode(error: unknown): string | undefined {
 
   const record = error as Record<string, unknown>;
   const payload = record.payload as Record<string, unknown> | undefined;
-  const candidates = [record.code, payload?.code, record.message];
+  const payloadData = payload?.data as Record<string, unknown> | undefined;
+  const candidates = [
+    record.code,
+    payload?.code,
+    payloadData?.code,
+    record.message,
+    payload?.message,
+  ];
   for (const candidate of candidates) {
     if (typeof candidate !== 'string') continue;
     const code = matchBridgeErrorCode(candidate);
     if (code) return code;
   }
   return undefined;
+}
+
+/** Keeps server-provided details useful without exposing tokens or user data. */
+function safeServerDetail(error: unknown): string | undefined {
+  if (!(error instanceof ApiError)) return undefined;
+  const message = error.message.trim();
+  if (!message) return undefined;
+  const cleaned = message
+    .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')
+    .replace(/ExponentPushToken\[[^\]]+\]/g, 'ExponentPushToken[redacted]')
+    .replace(/\bgmu_[A-Za-z0-9_-]{8,}\b/g, 'gmu_[redacted]')
+    .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '[email redacted]')
+    .replace(/\b[A-Fa-f0-9]{32,}\b/g, '[redacted]')
+    .slice(0, 180);
+  return cleaned || undefined;
 }
 
 function matchBridgeErrorCode(value: string): string | undefined {
@@ -209,6 +239,9 @@ export function friendlyBridgeError(
   error: unknown,
   fallback = 'Messages are temporarily unavailable. Reconnect Gistwheel and try again.',
 ): string {
+  const detail = safeServerDetail(error);
+  const withDetail = (base: string) => (detail ? `${base} ${detail}` : base);
+
   switch (bridgeErrorCode(error)) {
     case 'gmb_unauthorized':
       return 'Your Gistwheel connection is no longer authorized. Reconnect Gistwheel to continue.';
@@ -216,8 +249,22 @@ export function friendlyBridgeError(
       return 'Your Mediamack session is no longer authorized. Sign in again, then reconnect Gistwheel.';
     case 'gmb_bridge_token_expired':
       return 'Your Gistwheel connection has expired. Reconnect Gistwheel to continue.';
+    case 'gmb_invalid_participant':
+    case 'gmb_participant_not_found':
+      return 'That member is no longer available. Search again and choose another member.';
+    case 'gmb_recipient_required':
+      return 'Choose a member and try again.';
+    case 'gmb_empty_message':
+      return 'Enter a message and try again.';
+    case 'gmb_directory_unavailable':
+      return withDetail('Member search is temporarily unavailable.');
+    case 'gmb_conversation_create_failed':
+      return withDetail('The messaging service did not create the conversation. Try again shortly.');
+    case 'gmb_upstream_http_error':
+    case 'mvs_unauthorized':
+      return withDetail('The messaging service rejected the request.');
     default:
-      return fallback;
+      return withDetail(fallback);
   }
 }
 

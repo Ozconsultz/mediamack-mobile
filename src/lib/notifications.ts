@@ -13,6 +13,7 @@ export type PushIssueCode =
   | 'permission-blocked'
   | 'project-id-missing'
   | 'token-failed'
+  | 'firebase-config-missing'
   | 'server-registration-failed'
   | 'no-token';
 
@@ -65,6 +66,16 @@ export function pushIssueFromError(
     return makePushIssue(code, message, error.status ? `HTTP ${error.status}` : undefined);
   }
   const message = error instanceof Error ? error.message : 'An unexpected error occurred.';
+  if (
+    code === 'token-failed' &&
+    /firebase|google[- ]?services/i.test(message)
+  ) {
+    return makePushIssue(
+      'firebase-config-missing',
+      'This APK was built without Android Firebase configuration. The next signed build will fix it; until then, push cannot register.',
+      message,
+    );
+  }
   return makePushIssue(code, message, error);
 }
 

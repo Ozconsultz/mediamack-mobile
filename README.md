@@ -2,9 +2,17 @@
 
 ![Mediamack banner](assets/banner.png)
 
-A WebView-free native Expo/React Native client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). Version **1.5.1** adds exact push failure reasons, an account-scoped test notification, a clearer Settings layout and bridge-verified cross-site messaging. AI remains opt-in, never applies to private messages, and users can bring their own OpenRouter, Gemini or Hugging Face key stored in Android Keystore. Google/LinkedIn sign-in continues to reuse the website's already-registered OAuth callback, and bridge SSO tokens remain signed and stored separately.
+A WebView-free native Expo/React Native client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). Version **1.5.2** fixes new-conversation creation by creating the thread before sending the first message, surfaces safe server reasons for messaging failures, and fixes Android push registration by supplying the required Firebase client config at build time. AI remains opt-in, never applies to private messages, and users can bring their own OpenRouter, Gemini or Hugging Face key stored in Android Keystore. Google/LinkedIn sign-in continues to reuse the website's already-registered OAuth callback, and bridge SSO tokens remain signed and stored separately.
 
 The app is built for **direct APK distribution** from the website and third-party stores. Releases are published on GitHub and the app checks the GitHub Releases API for updates at launch.
+
+## v1.5.2 changelog
+
+- **New conversations actually open:** the app now calls the bridge create endpoint without the first message, then sends the message through the existing `/messages/send` endpoint. A message-send failure no longer makes the whole conversation look failed; the chat opens and you can retry inside it.
+- **Useful messaging errors:** bridge failures now show the server's safe, redacted reason instead of one generic sentence. Auth failures still prompt a reconnect/sign-in instead of showing raw codes.
+- **Android push registration fix:** signed builds now require `google-services.json` via the `GOOGLE_SERVICES_JSON` GitHub secret (or a checkout copy) and `expo.android.googleServicesFile` in `app.json`. This removes the `Unable to get Firebase Messaging instance` failure.
+- **Explicit Firebase diagnostics:** if a build still lacks Firebase config, Settings states that the APK was built without it instead of showing a cryptic token error.
+- No server release is required for the messaging fix; it works with the deployed bridge `0.5.0`. Push still requires companion plugin `1.5.3` for the test action.
 
 ## v1.5.1 changelog
 
@@ -245,7 +253,7 @@ Ads are disabled in current releases. The AdMob SDK and ad-native module were re
 
 ## Push notification credentials
 
-Push notifications are only registered when the companion plugin is detected and `features.push` is not explicitly false. Expo Push Service also requires an EAS project (`eas init`); on Android, Expo push delivery already uses **FCM**, and EAS manages the FCM credentials for both cloud and local builds. You do not need to add Firebase Auth, Firestore or a second backend. Firebase service-account JSON belongs on the server/CI only, never in the APK.
+Push notifications are only registered when the companion plugin is detected and `features.push` is not explicitly false. Expo Push Service also requires an EAS project (`eas init`); on Android, Expo push delivery already uses **FCM**. The signed build must include the public Firebase Android client config as `google-services.json`; CI injects it from the `GOOGLE_SERVICES_JSON` GitHub secret and `app.json` points to it with `expo.android.googleServicesFile`. You do not need to add Firebase Auth, Firestore or a second backend. The Firebase service-account private key belongs in Expo/EAS credentials or on the server only, never in the APK or repository.
 
 Tokens stay on Mediamack; the Gistwheel bridge sends signed server-to-server relay requests to `/mediamack/v1/push/relay`, which targets the linked user's Expo token. The `mvs_message_sent` hook covers every new private message, including messages sent from the website. The app retries registration when it returns to the foreground, caches the last token, shows the exact failure reason in Settings and unregisters on sign-out. Companion `1.5.3` adds **Send test notification**, which posts to the authenticated `/mediamack/v1/push/test` route and targets only the signed-in account. Verify both publish notifications and cross-site message notifications on a physical device — Expo Go and emulators cannot prove native push delivery. The existing OneSignal web-push plugin on the site is untouched.
 
@@ -253,9 +261,9 @@ Firebase/FCM reduces polling and battery work because the OS delivers messages w
 
 ## Releasing an APK
 
-1. Bump `version` in `app.json` and `package.json`, and increment `android.versionCode` in `app.json` (v1.5.1 uses `versionCode: 19`).
+1. Bump `version` in `app.json` and `package.json`, and increment `android.versionCode` in `app.json` (v1.5.2 uses `versionCode: 20`). Ensure the `GOOGLE_SERVICES_JSON` secret is set or `google-services.json` is present.
 2. Run `npx tsc --noEmit` and `npx expo export --platform android --output-dir dist`.
-3. Commit and push a tag: `git tag v1.5.1 && git push origin v1.5.1`.
+3. Commit and push a tag: `git tag v1.5.2 && git push origin v1.5.2`.
 4. `build-apk.yml` builds a signed ARM-only APK locally on GitHub Actions with EAS-managed credentials and attaches it to the GitHub release.
 5. If a tag already exists but the release asset is missing, run the workflow manually from `main`; it reads the version from `package.json` and attaches the APK to the matching release tag.
 

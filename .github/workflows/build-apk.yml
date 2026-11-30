@@ -38,6 +38,22 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Prepare Android Firebase config
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -f google-services.json ]; then
+            echo "Using google-services.json already present in the checkout"
+          elif [ -n "${GOOGLE_SERVICES_JSON:-}" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > google-services.json
+          else
+            echo "::error::GoogleServicesFile is configured, but google-services.json is missing. Add the GOOGLE_SERVICES_JSON GitHub secret with the Firebase Android client config."
+            exit 1
+          fi
+          python3 -m json.tool google-services.json >/dev/null
+          echo "Android Firebase config is ready"
+
       - name: Resolve app version
         run: |
           set -euo pipefail
