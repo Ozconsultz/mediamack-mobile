@@ -7,6 +7,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { AdSlot } from '@/components/AdSlot';
 import { AppHeader } from '@/components/AppHeader';
+import { Avatar } from '@/components/Avatar';
 import { EditorialReviewCard } from '@/components/EditorialReviewCard';
 import { ReviewCard } from '@/components/ReviewCard';
 import { Button, Chip, EmptyState, ErrorState, LoadingState } from '@/components/ui';
@@ -18,7 +19,11 @@ import {
   getCommunityLeaders,
   getFallbackReviewFeed,
 } from '@/lib/gistwheel';
+import { getGistwheelFeed, type GistwheelFeedItem } from '@/lib/gistwheelFeed';
+import { resolveCommunityTopic } from '@/lib/gistwheelCommunity';
+import { resolveGistwheelArticleRoute } from '@/lib/gistwheelArticles';
 import { asArray } from '@/lib/guards';
+import { stripHtml } from '@/lib/html';
 import type {
   AppReviewFeedItem,
   CommunityLeader,
@@ -77,6 +82,17 @@ export default function HomeScreen() {
     queryFn: ({ signal }) => getCommunityLeaders(signal),
     staleTime: 60 * 60 * 1000,
   });
+
+  const communityActivity = useQuery({
+    queryKey: [QUERY_KEYS.gistwheelFeed, 'home'],
+    queryFn: ({ signal }) => getGistwheelFeed({ perPage: 5, signal }),
+    staleTime: 10 * 60 * 1000,
+  });
+
+  const activityItems = useMemo(
+    () => asArray<GistwheelFeedItem>(communityActivity.data?.items),
+    [communityActivity.data],
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -183,6 +199,40 @@ export default function HomeScreen() {
 
             <AdSlot />
 
+            <View style={styles.sectionHeader}>
+              <View>
+                <Text style={styles.sectionTitle}>Recent Community Activity</Text>
+                <Text style={styles.sectionMeta}>Latest posts and discussions from the community</Text>
+              </View>
+              {communityActivity.isSuccess && activityItems.length > 0 ? (
+                <Ionicons name="arrow-forward" size={17} color={theme.primary} />
+              ) : null}
+            </View>
+            {communityActivity.isPending ? <LoadingState label="Loading community activity…" /> : null}
+            {communityActivity.isError ? (
+              <ErrorState
+                message={
+                  communityActivity.error instanceof Error
+                    ? communityActivity.error.message
+                    : 'Could not load community activity.'
+                }
+                onRetry={() => communityActivity.refetch()}
+              />
+            ) : null}
+            {communityActivity.isSuccess && activityItems.length === 0 ? (
+              <EmptyState
+                title="No activity yet"
+                message="Check back soon for new community posts."
+              />
+            ) : null}
+            {communityActivity.isSuccess && activityItems.length > 0 ? (
+              <View style={styles.activityList}>
+                {activityItems.slice(0, 3).map((item) => (
+                  <CommunityActivityCard key={String(item.id)} item={item} />
+                ))}
+              </View>
+            ) : null}
+
             {reviewerLeaders.length > 0 || requesterLeaders.length > 0 ? (
               <View style={styles.leadersWrap}>
                 {reviewerLeaders.length > 0 ? (
@@ -274,6 +324,175 @@ export default function HomeScreen() {
       />
     </SafeAreaView>
   );
+}
+
+function CommunityActivityCard({ item }: { item: GistwheelFeedItem }) {
+  const theme = useAppTheme();
+  const styles = makeStyles(theme);
+  const router = useRouter();
+
+  const meta = item.link_meta ?? {};
+  const authorName = item.author?.display_name?.trim() || 'Gistwheel member';
+  const title = meta.title?.trim() || 'Community discussion';
+  const body = stripHtml(item.content_html || item.content || '');
+  const description = meta.description ? stripHtml(meta.description) : '';
+  const url = meta.url || item.link_url;
+  const safeUrl = url ? safeWebUrl(url) : undefined;
+
+  const routeQuery = useQuery({
+    queryKey: [
+      'gistwheel-article-route',
+      item.id,
+      meta.post_id ?? null,
+      meta.wp_post_id ?? null,
+      meta.slug ?? null,
+      meta.url ?? null,
+      item.link_url ?? null,
+    ],
+    queryFn: ({ signal }) =>
+      resolveGistwheelArticleRoute(
+        {
+          postId: meta.post_id,
+          wpPostId: meta.wp_post_id,
+          slug: meta.slug ?? item.slug,
+          url: meta.url,
+          linkUrl: item.link_url,
+        },
+        signal,
+      ),
+    enabled: Boolean(meta.post_id || meta.wp_post_id || meta.slug || meta.url || item.link_url),
+    staleTime: 60 * 60 * 1000,
+    retry: false,
+  });
+  const articleId = routeQuery.data?.id;
+
+  const topicQuery = useQuery({
+    queryKey: [
+      'gistwheel-topic-route',
+      item.id,
+      meta.post_id ?? null,
+      meta.wp_post_id ?? null,
+      meta.slug ?? null,
+      meta.url ?? null,
+      item.link_url ?? null,
+    ],
+    queryFn: ({ signal }) =>
+      resolveCommunityTopic(
+        {
+          url: meta.url || item.link_url,
+          postId: meta.post_id ?? meta.wp_post_id ?? undefined,
+          slug: meta.slug ?? item.slug,
+        },
+        signal,
+      ),
+    enabled: Boolean(meta.url || item.link_url || meta.post_id || meta.wp_post_id),
+    staleTime: 60 * 60 * 1000,
+    retry: false,
+  });
+  const topicId = topicQuery.data?.canOpenNative !== false ? topicQuery.data?.topicId : undefined;
+
+  const open = () => {
+    if (articleId) {
+      router.push({ pathname: '/gistwheel/article/[id]', params: { id: String(articleId) } });
+      return;
+    }
+    if (topicId) {
+      router.push({ pathname: '/community/topic/[id]', params: { id: String(topicId) } });
+      return;
+    }
+    if (safeUrl) void openExternalUrl(safeUrl);
+  };
+
+  const pinned = Boolean(item.is_pinned || item.is_announcement);
+  const typeLabel = item.type
+    ? item.type.charAt(0).toUpperCase() + item.type.slice(1)
+    : 'Discussion';
+
+  return (
+    <View style={styles.activityCard}>
+      <Pressable
+        onPress={open}
+        disabled={!articleId && !topicId && !safeUrl}
+        style={({ pressed }) => [styles.activityPress, pressed ? { opacity: 0.92 } : null]}
+        android_ripple={{ color: theme.surfaceAlt }}
+        accessibilityRole="button"
+      >
+        <View style={styles.activityTop}>
+          <Avatar name={authorName} uri={item.author?.avatar_url} size={36} />
+          <View style={styles.authorBlock}>
+            <Text style={styles.author} numberOfLines={1}>
+              {authorName}
+            </Text>
+            <Text style={styles.time} numberOfLines={1}>
+              {relativeTime(item.created_at_gmt || item.created_at)}
+            </Text>
+          </View>
+          {pinned ? <Ionicons name="pin" size={15} color={theme.primary} /> : null}
+        </View>
+
+        {body ? (
+          <Text style={styles.body} numberOfLines={3}>
+            {body}
+          </Text>
+        ) : null}
+
+        <View style={styles.linkBody}>
+          <Text style={styles.linkTitle} numberOfLines={2}>
+            {title}
+          </Text>
+          {description ? (
+            <Text style={styles.description} numberOfLines={2}>
+              {description}
+            </Text>
+          ) : null}
+          <View style={styles.linkFooter}>
+            <Text style={styles.linkAction}>{articleId ? 'Read article' : topicId ? 'Open topic' : safeUrl ? 'Open discussion' : 'Unavailable'}</Text>
+            <Ionicons name="arrow-forward" size={15} color={theme.community} />
+          </View>
+        </View>
+
+        <View style={styles.stats}>
+          <View style={styles.stat}>
+            <Ionicons name="heart-outline" size={16} color={theme.textMuted} />
+            <Text style={styles.statText}>{formatCount(item.reaction_count)}</Text>
+          </View>
+          <View style={styles.stat}>
+            <Ionicons name="chatbubble-outline" size={16} color={theme.textMuted} />
+            <Text style={styles.statText}>{formatCount(item.comment_count)}</Text>
+          </View>
+          <View style={styles.stat}>
+            <Ionicons name="share-outline" size={16} color={theme.textMuted} />
+            <Text style={styles.statText}>{formatCount(item.share_count)}</Text>
+          </View>
+          <View style={styles.spaceType}>
+            <Text style={styles.spaceTypeText}>{item.space_type || 'Open'}</Text>
+          </View>
+        </View>
+      </Pressable>
+    </View>
+  );
+}
+
+function relativeTime(value?: string): string {
+  if (!value) return 'recently';
+  const source = value.includes('T') ? value : `${value.replace(' ', 'T')}Z`;
+  const date = new Date(source);
+  if (Number.isNaN(date.getTime())) return 'recently';
+  const seconds = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
+  if (seconds < 60) return 'just now';
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+function formatCount(value?: number): string {
+  const count = Number(value ?? 0);
+  if (count >= 1000) return `${(count / 1000).toFixed(count >= 10000 ? 0 : 1)}k`;
+  return String(count);
 }
 
 function LeaderSection({
@@ -404,6 +623,44 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
     sectionTitle: { color: theme.text, fontSize: 17, fontWeight: '800' },
     sectionMeta: { color: theme.textMuted, fontSize: 11 },
     chips: { paddingRight: spacing.md, marginBottom: spacing.sm },
+    activityList: { marginBottom: spacing.md },
+    activityCard: {
+      backgroundColor: theme.surface,
+      borderWidth: 1,
+      borderColor: theme.border,
+      borderRadius: radius.lg,
+      padding: spacing.md,
+      marginBottom: spacing.sm,
+    },
+    activityPress: { flex: 1 },
+    activityTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+    authorBlock: { flex: 1 },
+    author: { color: theme.text, fontSize: 14, fontWeight: '700' },
+    time: { color: theme.textMuted, fontSize: 11, marginTop: 2 },
+    body: { color: theme.text, fontSize: 14, lineHeight: 20, marginTop: spacing.md },
+    linkBody: {
+      marginTop: spacing.md,
+      borderWidth: 1,
+      borderColor: theme.border,
+      borderRadius: radius.md,
+      overflow: 'hidden',
+      backgroundColor: theme.background,
+    },
+    linkTitle: { color: theme.text, fontSize: 15, fontWeight: '800', lineHeight: 21 },
+    description: { color: theme.textMuted, fontSize: 12, lineHeight: 18, marginTop: spacing.xs },
+    linkFooter: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: spacing.sm },
+    linkAction: { color: theme.community, fontSize: 12, fontWeight: '800' },
+    stats: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg, marginTop: spacing.md },
+    stat: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+    statText: { color: theme.textMuted, fontSize: 12 },
+    spaceType: {
+      marginLeft: 'auto',
+      backgroundColor: theme.surfaceAlt,
+      borderRadius: radius.pill,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 4,
+    },
+    spaceTypeText: { color: theme.textMuted, fontSize: 10, fontWeight: '700', textTransform: 'capitalize' },
     footer: { marginTop: spacing.sm, marginBottom: spacing.md },
   });
 }

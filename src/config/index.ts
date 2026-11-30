@@ -5,6 +5,8 @@ type Extra = {
   apiBaseUrl?: string;
   githubRepo?: string;
   eas?: { projectId?: string };
+  /** Tawk.to live chat room used by the in-app support widget. */
+  tawkToChatId?: string;
 };
 
 const extra = (Constants.expoConfig?.extra ?? {}) as Extra;
@@ -20,6 +22,9 @@ export const GITHUB_REPO = extra.githubRepo ?? 'Ozconsultz/mediamack-mobile';
 
 /** EAS project id (set after `eas init`). */
 export const EAS_PROJECT_ID = extra.eas?.projectId ?? '';
+
+/** Tawk.to live chat room identifier (set per environment via EAS extra). */
+export const TAWK_TO_CHAT_ID = extra.tawkToChatId ?? process.env.TAWK_TO_CHAT_ID ?? '';
 
 /** Prefer the installed native versionName; fall back to the Expo config in Expo Go/web. */
 export const APP_VERSION =

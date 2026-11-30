@@ -9,6 +9,9 @@ import { useServer } from '@/context/ServerContext';
 import { APP_VERSION } from '@/config';
 import { AI_ASSIST_DISCLOSURE } from '@/lib/aiAssist';
 import { AI_PROVIDERS } from '@/lib/aiKeys';
+import { openExternalUrl } from '@/lib/browser';
+import { GISTWHEEL_SITE_URL } from '@/lib/gistwheelFeed';
+import { openTawkToChat } from '@/lib/tawkto';
 import {
   clearDiagnostics,
   saveDiagnosticsReport,
@@ -219,6 +222,19 @@ export default function SettingsScreen() {
               ? 'The website is supplying ad configuration, but this build keeps native ad slots disabled. No ads are shown.'
               : 'Ads are off. No ad slot renders in this build.'}
           </Text>
+        </Card>
+
+        <Card style={styles.card}>
+          <SectionHeading icon="headset-outline" title="Support" subtitle="Live help and error reports" />
+          <Text style={styles.body}>
+            Need help or ran into a problem? Start a live chat with the team or send a privacy-safe error report.
+            Error reports are delivered to admin@gistwheel.com.
+          </Text>
+          <View style={styles.actions}>
+            <Button title="Live chat" variant="primary" onPress={() => void openTawkToChat()} />
+            <Button title="Report an error" variant="secondary" onPress={() => router.push('/report-error')} />
+            <Button title="Visit community" variant="ghost" onPress={() => void openExternalUrl(GISTWHEEL_SITE_URL)} />
+          </View>
         </Card>
 
         <Card style={styles.card}>
