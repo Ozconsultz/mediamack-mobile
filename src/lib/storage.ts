@@ -1,3 +1,4 @@
+import { clearAllAiKeys, type AiProviderId } from './aiKeys';
 import { mmkv } from './mmkv';
 import type { ServerCapabilities } from './server';
 import { clearTokens } from './token';
@@ -11,6 +12,7 @@ export const STORAGE_KEYS = {
   pushToken: 'mediamack.pushToken',
   serverCapabilities: 'mediamack.serverCapabilities',
   updateState: 'mediamack.updateState',
+  lastCrash: 'mediamack.lastCrash',
 } as const;
 
 const DRAFT_PREFIX = 'mediamack.draft.';
@@ -29,6 +31,7 @@ export interface AppSettings {
   notificationsEnabled: boolean;
   autoUpdateEnabled: boolean;
   aiAssistEnabled: boolean;
+  aiProvider: AiProviderId;
 }
 
 /** Returns the last successful capability detection, never a failed fallback. */
@@ -45,6 +48,8 @@ export function getCachedServerCapabilities(): ServerCapabilities | undefined {
       'registration',
       'pluginUploads',
       'push',
+      'aiAssist',
+      'memberSearch',
     ] as const;
     if (!flags.every((flag) => typeof value[flag] === 'boolean')) return undefined;
     return value;
@@ -69,13 +74,22 @@ const DEFAULT_SETTINGS: AppSettings = {
   notificationsEnabled: true,
   autoUpdateEnabled: true,
   aiAssistEnabled: false,
+  aiProvider: 'pollinations',
 };
 
 export async function getSettings(): Promise<AppSettings> {
   const stored = await readJson<Partial<AppSettings>>(STORAGE_KEYS.settings);
   // Merge defaults so settings saved before a new opt-in flag was introduced
   // still get an explicit boolean value.
-  return { ...DEFAULT_SETTINGS, ...(stored ?? {}) };
+  const merged = { ...DEFAULT_SETTINGS, ...(stored ?? {}) };
+  const validProviders: AiProviderId[] = [
+    'pollinations',
+    'openrouter',
+    'gemini',
+    'huggingface',
+  ];
+  if (!validProviders.includes(merged.aiProvider)) merged.aiProvider = 'pollinations';
+  return merged;
 }
 
 export async function saveSettings(settings: AppSettings): Promise<void> {
@@ -180,6 +194,7 @@ export async function resetLocalData(): Promise<void> {
   });
   mmkv.delete('mediamack.query-cache');
   await clearTokens();
+  await clearAllAiKeys();
 }
 
 function readJsonSync<T>(key: string, fallback: T): T {

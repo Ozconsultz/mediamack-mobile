@@ -4,6 +4,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -23,6 +24,7 @@ import {
   friendlyBridgeError,
   getBridgeThread,
   isMineMessage,
+  markBridgeThreadRead,
   messageText,
   normalizeBridgeMessage,
   sendBridgeMessage,
@@ -118,6 +120,23 @@ export default function MessageThreadScreen() {
     enabled: bridgeState === 'ready' && id > 0,
     staleTime: 30 * 1000,
   });
+
+  // Opening a thread is an explicit read action. The bridge call is
+  // best-effort; an older server silently ignores it.
+  useEffect(() => {
+    if (bridgeState !== 'ready' || id <= 0) return;
+    let active = true;
+    void markBridgeThreadRead(id)
+      .then(() => {
+        if (active) void queryClient.invalidateQueries({ queryKey: ['bridge-threads'] });
+      })
+      .catch(() => {
+        // Read receipts must never block the conversation view.
+      });
+    return () => {
+      active = false;
+    };
+  }, [bridgeState, id, queryClient]);
 
   // Normalize defensively: upstream MVS fields and bridge normalizers vary.
   const normalized = useMemo(() => {
@@ -506,7 +525,8 @@ function MessageBubble({
   const avatarUri = readText(author.avatarUrl) || undefined;
 
   return (
-    <View
+    <Pressable
+      onLongPress={() => void Share.share({ message: text })}
       style={[
         styles.bubbleRow,
         mine ? styles.mineRow : null,
@@ -520,11 +540,15 @@ function MessageBubble({
         {!mine && !grouped ? <Text style={styles.sender}>{name}</Text> : null}
         <Text style={mine ? styles.mineText : styles.theirText}>{text}</Text>
         <View style={styles.bubbleMeta}>
-          {pending ? <Text style={styles.pendingText}>Sending…</Text> : null}
+          {pending ? (
+            <Text style={styles.pendingText}>Sending…</Text>
+          ) : mine ? (
+            <Text style={styles.pendingText}>Sent</Text>
+          ) : null}
           {time ? <Text style={mine ? styles.mineTime : styles.time}>{time}</Text> : null}
         </View>
       </View>
-    </View>
+    </Pressable>
   );
 }
 

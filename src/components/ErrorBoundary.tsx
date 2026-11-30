@@ -1,5 +1,10 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  saveDiagnosticsReport,
+  saveLastCrash,
+  shareDiagnostics,
+} from '@/lib/diagnostics';
 import { resetLocalData } from '@/lib/storage';
 
 interface Props {
@@ -21,6 +26,7 @@ export class ErrorBoundary extends Component<Props, State> {
   componentDidCatch(error: Error, info: ErrorInfo): void {
     // eslint-disable-next-line no-console
     console.error('Mediamack startup error', error, info.componentStack);
+    saveLastCrash(error, info.componentStack);
   }
 
   private handleRetry = (): void => {
@@ -35,6 +41,21 @@ export class ErrorBoundary extends Component<Props, State> {
     }
   };
 
+  private handleShare = (): void => {
+    void shareDiagnostics().catch(() => {
+      Alert.alert('Diagnostics', 'A share sheet is not available on this device.');
+    });
+  };
+
+  private handleSave = async (): Promise<void> => {
+    try {
+      const uri = await saveDiagnosticsReport();
+      Alert.alert('Diagnostics saved', uri);
+    } catch {
+      Alert.alert('Diagnostics', 'The report could not be saved on this device.');
+    }
+  };
+
   render() {
     const { error } = this.state;
     if (!error) return this.props.children;
@@ -46,11 +67,18 @@ export class ErrorBoundary extends Component<Props, State> {
           <Text style={styles.title}>The app hit a startup error</Text>
           <Text style={styles.body}>
             This screen is shown so the error can be reported without a computer. Retry first; if it
-            keeps happening, reset local app data and sign in again.
+            keeps happening, share the privacy-safe diagnostics, then reset local app data and sign
+            in again.
           </Text>
           <Text style={styles.error}>{error.message || String(error)}</Text>
           <Pressable style={styles.primary} onPress={this.handleRetry}>
             <Text style={styles.primaryText}>Retry</Text>
+          </Pressable>
+          <Pressable style={styles.secondary} onPress={this.handleShare}>
+            <Text style={styles.secondaryText}>Share diagnostics</Text>
+          </Pressable>
+          <Pressable style={styles.secondary} onPress={() => void this.handleSave()}>
+            <Text style={styles.secondaryText}>Save diagnostics to file</Text>
           </Pressable>
           <Pressable style={styles.secondary} onPress={() => void this.handleReset()}>
             <Text style={styles.secondaryText}>Reset local data</Text>
@@ -117,6 +145,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     paddingVertical: 14,
+    marginBottom: 10,
   },
   secondaryText: {
     color: '#176BC7',

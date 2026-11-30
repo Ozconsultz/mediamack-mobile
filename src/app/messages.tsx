@@ -9,6 +9,8 @@ import { AppHeader } from '@/components/AppHeader';
 import { Avatar } from '@/components/Avatar';
 import { Button, EmptyState, ErrorState, LoadingState } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
+import { useServer } from '@/context/ServerContext';
+import { setMessageBadgeCount } from '@/lib/notifications';
 import {
   ensureBridgeToken,
   friendlyBridgeError,
@@ -27,6 +29,7 @@ export default function MessagesScreen() {
   const router = useRouter();
   const auth = useAuth();
   const { user } = auth;
+  const { capabilities } = useServer();
   const styles = makeStyles(theme);
   const [bridgeState, setBridgeState] = useState<BridgeState>('checking');
   const [search, setSearch] = useState('');
@@ -91,6 +94,15 @@ export default function MessagesScreen() {
     );
   }, [allThreads, term]);
 
+  useEffect(() => {
+    if (bridgeState !== 'ready') return;
+    const unread = allThreads.reduce(
+      (total, thread) => total + Math.max(0, Number(thread.unreadCount ?? 0) || 0),
+      0,
+    );
+    void setMessageBadgeCount(unread);
+  }, [allThreads, bridgeState]);
+
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <FlashList
@@ -112,8 +124,21 @@ export default function MessagesScreen() {
           <View>
             <AppHeader
               title="Messages"
-              subtitle="Your Gistwheel conversations"
+              subtitle="Across Mediamack and Gistwheel"
               showBack
+              actions={
+                capabilities.memberSearch && bridgeState === 'ready' ? (
+                  <Pressable
+                    onPress={() => router.push('/messages/new')}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel="New message"
+                    style={styles.newButton}
+                  >
+                    <Ionicons name="create-outline" size={22} color={theme.primary} />
+                  </Pressable>
+                ) : null
+              }
             />
             <View style={styles.searchRow}>
               <Ionicons name="search-outline" size={17} color={theme.textMuted} />
@@ -258,6 +283,7 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: theme.background },
     content: { paddingHorizontal: spacing.md, paddingBottom: spacing.xl },
+    newButton: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
     searchRow: {
       flexDirection: 'row',
       alignItems: 'center',

@@ -15,6 +15,10 @@ export interface ServerCapabilities {
   pluginUploads: boolean;
   /** Device token registration and send-on-publish require the plugin. */
   push: boolean;
+  /** Optional writing assist can be disabled by remote config. */
+  aiAssist: boolean;
+  /** Cross-site member search requires the private bridge endpoint. */
+  memberSearch: boolean;
   /** Remote configuration returned by the companion plugin. */
   config?: RemoteAppConfig;
 }
@@ -42,6 +46,9 @@ export interface RemoteAppConfig {
     telegram?: boolean;
     bridge?: boolean;
     messages?: boolean;
+    push?: boolean;
+    aiAssist?: boolean;
+    memberSearch?: boolean;
     reviews?: boolean;
     articles?: boolean;
     [key: string]: boolean | undefined;
@@ -101,6 +108,8 @@ const FALLBACK: ServerCapabilities = {
   registration: false,
   pluginUploads: false,
   push: false,
+  aiAssist: false,
+  memberSearch: false,
 };
 
 /** Reads the public REST index to discover which optional features the site supports. */
@@ -130,7 +139,12 @@ export async function detectServerCapabilities(): Promise<ServerDetection> {
         tokenAuth: plugin,
         registration: plugin,
         pluginUploads: plugin,
-        push: plugin,
+        // Old servers keep the v1.4.9 behaviour; a server can opt out with an
+        // explicit false flag without forcing an APK release.
+        push: plugin && config?.features?.push !== false,
+        aiAssist: plugin && config?.features?.aiAssist !== false,
+        // New cross-site directory endpoint is opt-in until the bridge ships it.
+        memberSearch: Boolean(config?.features?.memberSearch),
         config,
       },
     };

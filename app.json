@@ -2,7 +2,7 @@
   "expo": {
     "name": "Mediamack",
     "slug": "mediamack-mobile",
-    "version": "1.4.9",
+    "version": "1.5.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -18,7 +18,8 @@
       [
         "expo-notifications",
         {
-          "color": "#176BC7"
+          "color": "#176BC7",
+          "defaultChannel": "default"
         }
       ],
       [
@@ -39,7 +40,7 @@
     ],
     "android": {
       "package": "com.gistwheel.mediamack",
-      "versionCode": 17,
+      "versionCode": 18,
       "permissions": [
         "CAMERA",
         "READ_MEDIA_IMAGES",

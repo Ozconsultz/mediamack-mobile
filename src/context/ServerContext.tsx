@@ -23,6 +23,8 @@ const FALLBACK: ServerCapabilities = {
   registration: false,
   pluginUploads: false,
   push: false,
+  aiAssist: false,
+  memberSearch: false,
 };
 
 const ServerContext = createContext<ServerContextValue | null>(null);

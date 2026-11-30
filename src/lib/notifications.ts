@@ -23,26 +23,41 @@ function configureHandler() {
   } catch {
     // Notifications are unavailable in some environments (e.g. web).
   }
+  if (Platform.OS === 'android') void ensureAndroidChannels();
+}
+
+async function ensureAndroidChannels(): Promise<void> {
+  try {
+    await Notifications.setNotificationChannelAsync('default', {
+      name: 'Default',
+      description: 'General Mediamack notifications',
+      importance: Notifications.AndroidImportance.MAX,
+      vibrationPattern: [0, 250, 250, 250],
+      lightColor: '#E8543F',
+    });
+    await Notifications.setNotificationChannelAsync('messages', {
+      name: 'Messages',
+      description: 'Private conversation alerts',
+      importance: Notifications.AndroidImportance.MAX,
+      vibrationPattern: [0, 180, 180, 180],
+      lightColor: '#176BC7',
+    });
+  } catch {
+    // Channel creation is best-effort on unsupported platforms.
+  }
 }
 
 /** Requests permission and returns an Expo push token, or null when unavailable. */
 export async function registerForPushNotifications(): Promise<string | null> {
   if (!Device.isDevice || Platform.OS === 'web') return null;
 
+  await ensureAndroidChannels();
+
   let status = (await Notifications.getPermissionsAsync()).status;
   if (status !== 'granted') {
     status = (await Notifications.requestPermissionsAsync()).status;
   }
   if (status !== 'granted') return null;
-
-  if (Platform.OS === 'android') {
-    await Notifications.setNotificationChannelAsync('default', {
-      name: 'Default',
-      importance: Notifications.AndroidImportance.MAX,
-      vibrationPattern: [0, 250, 250, 250],
-      lightColor: '#E8543F',
-    });
-  }
 
   const projectId = EAS_PROJECT_ID || Constants.expoConfig?.extra?.eas?.projectId;
   try {
@@ -53,6 +68,15 @@ export async function registerForPushNotifications(): Promise<string | null> {
     return token.data;
   } catch {
     return null;
+  }
+}
+
+/** Returns the last token that was successfully minted on this device. */
+export function getCachedPushToken(): string | undefined {
+  try {
+    return mmkv.getString(STORAGE_KEYS.pushToken) || undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -68,7 +92,7 @@ export async function syncPushToken(token: string): Promise<void> {
 
 export async function unregisterPushToken(): Promise<void> {
   try {
-    const token = mmkv.getString(STORAGE_KEYS.pushToken);
+    const token = getCachedPushToken();
     if (token) {
       await requestData({
         path: '/mediamack/v1/push/unregister',
@@ -86,15 +110,6 @@ export async function unregisterPushToken(): Promise<void> {
 /** Opens OS notification settings so a denied permission can be recovered. */
 export async function openNotificationSettings(): Promise<void> {
   try {
-    const withSettings = Notifications as unknown as { openSettingsAsync?: () => Promise<void> };
-    if (typeof withSettings.openSettingsAsync === 'function') {
-      await withSettings.openSettingsAsync();
-      return;
-    }
-  } catch {
-    // Fall through to the generic app settings screen.
-  }
-  try {
     await Linking.openSettings();
   } catch {
     // Nothing else can be done on this platform.
@@ -108,31 +123,75 @@ function firstString(value: unknown): string | undefined {
 }
 
 function firstId(value: unknown): string | undefined {
-  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  if (typeof value === 'number' && Number.isFinite(value)) return String(Math.trunc(value));
   const text = firstString(value);
   return text && /^\d+$/.test(text) ? text : undefined;
 }
+
+function nested(data: Record<string, unknown>, keys: string[]): Record<string, unknown> | undefined {
+  for (const key of keys) {
+    const value = data[key];
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      return value as Record<string, unknown>;
+    }
+  }
+  return undefined;
+}
+
+function lookup(data: Record<string, unknown>, keys: string[]): unknown {
+  for (const key of keys) {
+    if (data[key] !== undefined && data[key] !== null) return data[key];
+  }
+  const child = nested(data, ['data', 'body', 'payload', 'notification', 'aps']);
+  return child ? lookup(child, keys) : undefined;
+}
+
+const THREAD_ID_KEYS = [
+  'threadId',
+  'thread_id',
+  'threadID',
+  'conversationId',
+  'conversation_id',
+  'conversationID',
+  'thread',
+  'conversation',
+  'messageThreadId',
+];
 
 /** Resolves a notification into an in-app path or a safe external URL. */
 export function notificationUrl(data: Record<string, unknown> | undefined): string | undefined {
   if (!data) return undefined;
 
-  const type = firstString(data.type)?.toLowerCase();
-  const threadId =
-    firstId(data.threadId) ??
-    firstId(data.thread_id) ??
-    firstId(data.conversationId) ??
-    firstId(data.conversation_id);
-  if (type === 'message' && threadId) return `/messages/${threadId}`;
+  const type = firstString(lookup(data, ['type', 'notificationType']))?.toLowerCase();
+  const threadId = firstId(lookup(data, THREAD_ID_KEYS));
+  if ((type === 'message' || threadId) && threadId) return `/messages/${threadId}`;
 
-  const raw = data.url ?? data.postUrl ?? data.post_url ?? data.link;
-  return firstString(raw);
+  const raw = lookup(data, ['url', 'postUrl', 'post_url', 'link', 'deepLink', 'deep_link']);
+  const text = firstString(raw);
+  return internalNotificationRoute(text) ?? text;
 }
 
-/** Only absolute in-app paths are safe for the router; //host is not. */
-export function internalNotificationRoute(raw?: string): string | undefined {
-  if (!raw || !raw.startsWith('/') || raw.startsWith('//')) return undefined;
-  return raw;
+/** Only safe in-app paths and our own custom scheme are accepted by the router. */
+export function internalNotificationRoute(raw?: string | null): string | undefined {
+  const value = firstString(raw);
+  if (!value) return undefined;
+
+  if (value.startsWith('/')) {
+    return value.startsWith('//') ? undefined : value;
+  }
+
+  if (value.startsWith('mediamack://')) {
+    const rest = value.slice('mediamack://'.length);
+    if (/^messages?\/\d+/.test(rest)) return `/${rest.replace(/^message\//, 'messages/')}`;
+    if (rest.startsWith('/') && !rest.startsWith('//')) return rest;
+  }
+
+  if (value.startsWith('mediamack:/')) {
+    const rest = value.slice('mediamack:/'.length);
+    if (/^\/?messages?\/\d+/.test(rest)) return `/${rest.replace(/^\//, '').replace(/^message\//, 'messages/')}`;
+  }
+
+  return undefined;
 }
 
 type NotificationResponseLike = {
@@ -149,19 +208,43 @@ function urlFromResponse(response: NotificationResponseLike | null | undefined):
   return notificationUrl(data);
 }
 
-/** Handles a tap that happened while the app was not running. */
+/** Handles a tap that happened while the app was not running (SDK 58 API). */
 export async function getInitialNotificationUrl(): Promise<string | undefined> {
   try {
     const api = Notifications as unknown as {
-      getInitialNotification?: () => Promise<NotificationResponseLike | null>;
-      getInitialNotificationAsync?: () => Promise<NotificationResponseLike | null>;
+      getLastNotificationResponse?: () => Promise<NotificationResponseLike | null>;
+      clearLastNotificationResponse?: () => Promise<void>;
     };
-    const getInitial = api.getInitialNotification ?? api.getInitialNotificationAsync;
-    if (typeof getInitial !== 'function') return undefined;
-    return urlFromResponse(await getInitial());
+    if (typeof api.getLastNotificationResponse !== 'function') return undefined;
+    const response = await api.getLastNotificationResponse();
+    const url = urlFromResponse(response);
+    if (url) await api.clearLastNotificationResponse?.();
+    return url;
   } catch {
     return undefined;
   }
+}
+
+async function changeBadge(delta: number): Promise<void> {
+  try {
+    const current = await Notifications.getBadgeCountAsync();
+    await Notifications.setBadgeCountAsync(Math.max(0, current + delta));
+  } catch {
+    // Badges are cosmetic; never block notification handling.
+  }
+}
+
+/** Keeps the launcher badge aligned with unread conversations. */
+export async function setMessageBadgeCount(count: number): Promise<void> {
+  try {
+    await Notifications.setBadgeCountAsync(Math.max(0, Math.trunc(count)));
+  } catch {
+    // Ignore unsupported platforms.
+  }
+}
+
+export async function clearNotificationBadge(): Promise<void> {
+  await setMessageBadgeCount(0);
 }
 
 /** Stores received notifications locally and routes taps to the provided handler. */
@@ -177,6 +260,7 @@ export function startNotificationListeners(onTap?: (url?: string) => void): () =
       read: false,
     };
     void storeNotification(item);
+    void changeBadge(1);
   });
 
   const response = Notifications.addNotificationResponseReceivedListener((event) => {
@@ -190,6 +274,7 @@ export function startNotificationListeners(onTap?: (url?: string) => void): () =
       receivedAt: new Date().toISOString(),
       read: true,
     });
+    void changeBadge(-1);
     onTap?.(url);
   });
 

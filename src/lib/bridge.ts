@@ -321,6 +321,80 @@ export async function sendBridgeMessage(input: {
   });
 }
 
+export interface BridgeDirectoryMember extends BridgeMember {
+  /** Optional site label supplied by the bridge; never an email address. */
+  source?: string;
+}
+
+/**
+ * Searches the bridge-owned directory across both sites. Only public display
+ * names and avatars are copied into the app; emails and private profile data
+ * are intentionally dropped even if an older bridge returns them.
+ */
+export async function searchBridgeMembers({
+  query,
+  perPage = 20,
+  signal,
+}: {
+  query: string;
+  perPage?: number;
+  signal?: AbortSignal;
+}): Promise<BridgeDirectoryMember[]> {
+  const term = query.trim();
+  if (term.length < 2) return [];
+  const payload = await requestData<unknown>({
+    path: `${NS}/members/search`,
+    baseUrl: GISTWHEEL_API_ROOT,
+    authStrategy: 'bridge',
+    query: { search: term, per_page: perPage },
+    auth: true,
+    signal,
+  });
+  return memberCollection(payload)
+    .map((entry) => sanitizeDirectoryMember(entry))
+    .filter((member): member is BridgeDirectoryMember => Boolean(member));
+}
+
+/** Starts a conversation, optionally with its first message, via the bridge. */
+export async function createBridgeConversation(input: {
+  recipientId: number | string;
+  initialMessage?: string;
+}): Promise<number> {
+  const payload = await requestData<unknown>({
+    path: `${NS}/messages/conversations`,
+    baseUrl: GISTWHEEL_API_ROOT,
+    authStrategy: 'bridge',
+    method: 'POST',
+    auth: true,
+    body: {
+      recipient_id: input.recipientId,
+      message: input.initialMessage?.trim() || undefined,
+    },
+  });
+  const root = recordOf(payload) ?? {};
+  const rawId = idValue(
+    firstDefined(root, ['id', 'thread_id', 'conversation_id', 'threadId', 'conversationId']),
+  );
+  const id = typeof rawId === 'number' ? rawId : Number(rawId);
+  if (!Number.isFinite(id) || id <= 0) {
+    throw new Error('The conversation could not be opened. Please try again.');
+  }
+  return id;
+}
+
+/** Best-effort read receipt so unread badges and notification badges settle. */
+export async function markBridgeThreadRead(id: number): Promise<void> {
+  if (!Number.isFinite(id) || id <= 0) return;
+  await requestData({
+    path: `${NS}/messages/threads/${id}/read`,
+    baseUrl: GISTWHEEL_API_ROOT,
+    authStrategy: 'bridge',
+    method: 'POST',
+    auth: true,
+    body: {},
+  });
+}
+
 /** Plain text for a bubble. Never emits markup when a text field exists. */
 export function messageText(message: BridgeMessage | unknown): string {
   const record = recordOf(message);
@@ -431,6 +505,35 @@ function messageCollection(value: unknown): unknown[] {
     if (Array.isArray(data?.[key])) return data?.[key] as unknown[];
   }
   return [];
+}
+
+function memberCollection(value: unknown): unknown[] {
+  if (Array.isArray(value)) return value;
+  const record = recordOf(value);
+  if (!record) return [];
+  for (const key of ['items', 'members', 'users', 'results', 'data']) {
+    if (Array.isArray(record[key])) return record[key] as unknown[];
+  }
+  const data = recordOf(record.data);
+  for (const key of ['items', 'members', 'users']) {
+    if (Array.isArray(data?.[key])) return data?.[key] as unknown[];
+  }
+  return [];
+}
+
+function sanitizeDirectoryMember(raw: unknown): BridgeDirectoryMember | null {
+  const member = normalizeBridgeMember(raw);
+  if (!member) return null;
+  const displayName = stringValue(member.displayName) || stringValue(member.name);
+  if (!displayName) return null;
+
+  const clean: BridgeDirectoryMember = { displayName, name: displayName };
+  const id = idValue(member.id);
+  if (id !== undefined) clean.id = id;
+  if (member.avatarUrl) clean.avatarUrl = stringValue(member.avatarUrl);
+  const source = stringValue(firstDefined(member, ['source', 'site', 'network', 'origin']));
+  if (source) clean.source = source;
+  return clean;
 }
 
 interface TextContent {

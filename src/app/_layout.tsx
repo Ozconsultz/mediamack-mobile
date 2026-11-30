@@ -9,6 +9,7 @@ import { AppProviders } from '@/providers/AppProviders';
 import { publishAuthCallbackUrl } from '@/lib/authCallback';
 import { openExternalUrl, safeWebUrl } from '@/lib/browser';
 import {
+  clearNotificationBadge,
   getInitialNotificationUrl,
   internalNotificationRoute,
   startNotificationListeners,
@@ -21,22 +22,25 @@ function RootNavigator() {
 
   useEffect(() => {
     // The callback bus owns completion logic; the layout only forwards URLs.
-    const handleAuthUrl = ({ url }: { url: string }) => {
+    const handleLink = ({ url }: { url: string }) => {
       publishAuthCallbackUrl(url);
+      const internal = internalNotificationRoute(url);
+      if (internal) router.push(internal as Parameters<typeof router.push>[0]);
     };
-    const subscription = Linking.addEventListener('url', handleAuthUrl);
+    const subscription = Linking.addEventListener('url', handleLink);
     void Linking.getInitialURL().then((url) => {
-      if (url) publishAuthCallbackUrl(url);
+      if (url) handleLink({ url });
     });
 
     return () => subscription.remove();
-  }, []);
+  }, [router]);
 
   useEffect(() => {
     const routeNotification = (url?: string) => {
       if (!url) return;
       const internal = internalNotificationRoute(url);
       if (internal) {
+        if (internal.startsWith('/messages/')) void clearNotificationBadge();
         router.push(internal as Parameters<typeof router.push>[0]);
         return;
       }
