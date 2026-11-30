@@ -43,5 +43,6 @@ yarn-error.*
 # build artifacts and local credentials
 *.apk
 *.aab
-google-services.json
+# google-services.json is public Android FCM client config. CI generates it
+# from the GOOGLE_SERVICES_JSON secret and EAS must be able to include it.
 GoogleService-Info.plist
