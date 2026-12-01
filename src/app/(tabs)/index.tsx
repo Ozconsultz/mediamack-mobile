@@ -201,7 +201,7 @@ export default function HomeScreen() {
 
             <Pressable
               style={styles.sectionHeader}
-              onPress={() => router.push('/site')}
+              onPress={() => router.navigate('/site')}
               accessibilityRole="button"
               accessibilityLabel="Open the Gistwheel community"
             >
