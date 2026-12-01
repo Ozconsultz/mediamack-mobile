@@ -55,6 +55,25 @@ export interface BridgeMessagePage {
   hasMore: boolean;
 }
 
+export interface BridgeNotification {
+  id: string;
+  rawId: number;
+  source: 'buddynext' | 'jetonomy' | 'mvs';
+  type: string;
+  title: string;
+  message: string;
+  actor?: string;
+  url?: string;
+  createdAt: string;
+  isUnread: boolean;
+}
+
+export interface BridgeNotificationPage {
+  items: BridgeNotification[];
+  unreadCount: number;
+  errors: Array<{ source: string; message: string }>;
+}
+
 /**
  * MVS/Jetonomy message payloads use many different field names, and the bridge
  * normalizer may omit some entirely. Every lookup below is deliberately loose
@@ -295,6 +314,113 @@ export async function getBridgeThreads({
     hasMore: Boolean(root.hasMore),
     page: asPageNumber(root.page, 1),
     total: asPageNumber(root.total),
+  };
+}
+
+/** Reads the unified activity inbox from BuddyNext, Jetonomy and MVS. */
+export async function getBridgeNotifications({
+  filter = 'all',
+  limit = 100,
+  signal,
+}: {
+  filter?: 'all' | 'unread';
+  limit?: number;
+  signal?: AbortSignal;
+} = {}): Promise<BridgeNotificationPage> {
+  if (!(await ensureBridgeToken())) {
+    throw new Error('Connect your Gistwheel account to load activity notifications.');
+  }
+  const payload = await requestData<unknown>({
+    path: `${NS}/notifications`,
+    baseUrl: GISTWHEEL_API_ROOT,
+    authStrategy: 'bridge',
+    query: { filter, limit: Math.min(Math.max(limit, 1), 100) },
+    auth: true,
+    signal,
+  });
+  const root = recordOf(payload) ?? {};
+  const items = Array.isArray(root.items)
+    ? root.items
+        .map(normalizeBridgeNotification)
+        .filter((item): item is BridgeNotification => Boolean(item))
+    : [];
+  const errors = Array.isArray(root.errors)
+    ? root.errors.flatMap((raw) => {
+        const error = recordOf(raw);
+        if (!error) return [];
+        return [{
+          source: stringValue(error.source) ?? 'unknown',
+          message: stringValue(error.message) ?? 'A notification source is unavailable.',
+        }];
+      })
+    : [];
+  return {
+    items,
+    unreadCount: asPageNumber(root.unreadCount, items.filter((item) => item.isUnread).length),
+    errors,
+  };
+}
+
+/** Marks selected unified-inbox notifications read at their owning source. */
+export async function markBridgeNotificationsRead(
+  notifications: BridgeNotification[],
+): Promise<void> {
+  const bySource = new Map<string, number[]>();
+  for (const notification of notifications) {
+    if (!notification.isUnread || notification.rawId <= 0) continue;
+    const ids = bySource.get(notification.source) ?? [];
+    ids.push(notification.rawId);
+    bySource.set(notification.source, ids);
+  }
+  const results = await Promise.all(
+    Array.from(bySource, ([source, ids]) =>
+      requestData<unknown>({
+        path: `${NS}/notifications/read`,
+        baseUrl: GISTWHEEL_API_ROOT,
+        authStrategy: 'bridge',
+        method: 'POST',
+        auth: true,
+        body: { source, ids },
+      }),
+    ),
+  );
+  const rejected = results.some((result) => {
+    const root = recordOf(result);
+    const sourceResults = recordOf(root?.results);
+    const sourceResult = sourceResults ? Object.values(sourceResults)[0] : undefined;
+    return recordOf(sourceResult)?.ok === false;
+  });
+  if (rejected) throw new Error('One or more activity sources could not be marked read.');
+}
+
+/** Normalizes bridge notification rows without exposing raw upstream records. */
+export function normalizeBridgeNotification(raw: unknown): BridgeNotification | null {
+  const record = recordOf(raw);
+  if (!record) return null;
+  const id = stringValue(record.id);
+  const rawId = Number(record.rawId);
+  const source = stringValue(record.source);
+  if (
+    !id ||
+    !Number.isSafeInteger(rawId) ||
+    rawId <= 0 ||
+    (source !== 'buddynext' && source !== 'jetonomy' && source !== 'mvs')
+  ) {
+    return null;
+  }
+  const actor = recordOf(record.actor);
+  const actorName = stringValue(actor?.displayName) ?? stringValue(actor?.name);
+  return {
+    id,
+    rawId,
+    source,
+    type: stringValue(record.type) ?? '',
+    title: stringValue(record.title) ?? '',
+    message: stringValue(record.message) ?? '',
+    ...(actorName ? { actor: actorName } : {}),
+    ...(stringValue(record.url) ? { url: stringValue(record.url) } : {}),
+    createdAt: stringValue(record.createdAt) ?? '',
+    isUnread: record.isUnread === true,
   };
 }
 

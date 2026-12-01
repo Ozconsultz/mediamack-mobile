@@ -7,7 +7,13 @@ import { Pressable } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { AppHeader } from '@/components/AppHeader';
 import { EmptyState } from '@/components/ui';
+import { useAuth } from '@/context/AuthContext';
 import { openExternalUrl, safeWebUrl } from '@/lib/browser';
+import {
+  getBridgeNotifications,
+  markBridgeNotificationsRead,
+  type BridgeNotification,
+} from '@/lib/bridge';
 import { formatDate } from '@/lib/html';
 import { internalNotificationRoute } from '@/lib/notifications';
 import { getNotifications, markNotificationsRead, type StoredNotification } from '@/lib/storage';
@@ -16,7 +22,10 @@ import { spacing, useAppTheme } from '@/theme';
 export default function NotificationsScreen() {
   const theme = useAppTheme();
   const router = useRouter();
+  const { user } = useAuth();
   const [items, setItems] = useState<StoredNotification[]>([]);
+  const [serverItems, setServerItems] = useState<StoredNotification[]>([]);
+  const [serverError, setServerError] = useState<string>();
   const styles = makeStyles(theme);
 
   const open = (url?: string) => {
@@ -31,14 +40,54 @@ export default function NotificationsScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      markNotificationsRead().then(() => getNotifications()).then(setItems).catch(() => undefined);
-    }, []),
+      let active = true;
+      void markNotificationsRead()
+        .then(() => getNotifications())
+        .then((localItems) => {
+          if (active) setItems(localItems);
+        })
+        .catch(() => {
+          if (active) setServerError('Local notifications could not be loaded.');
+        });
+
+      if (!user) {
+        setServerItems([]);
+        setServerError(undefined);
+        return () => {
+          active = false;
+        };
+      }
+
+      void getBridgeNotifications({ limit: 100 })
+        .then(async (page) => {
+          if (!active) return;
+          setServerItems(page.items.map((item) => ({ ...toStoredNotification(item), read: true })));
+          setServerError(
+            page.errors.length > 0
+              ? 'Some activity sources are temporarily unavailable.'
+              : undefined,
+          );
+          try {
+            await markBridgeNotificationsRead(page.items);
+          } catch {
+            if (active) setServerError('Notifications loaded, but some could not be marked read.');
+          }
+        })
+        .catch(() => {
+          if (active) setServerError('Activity notifications could not be reached. Check your Gistwheel connection and retry.');
+        });
+      return () => {
+        active = false;
+      };
+    }, [user?.id]),
   );
+
+  const mergedItems = mergeInbox(serverItems, items);
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <FlashList
-        data={items}
+        data={mergedItems}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => (
           <Pressable
@@ -60,11 +109,44 @@ export default function NotificationsScreen() {
         ListEmptyComponent={
           <EmptyState
             title="No notifications yet"
-            message="Allow notifications in Settings to hear about new content and reviews."
+            message="Activity and push notifications you receive will appear here."
           />
         }
+        ListFooterComponent={serverError ? <Text style={styles.error}>{serverError}</Text> : null}
       />
     </SafeAreaView>
+  );
+}
+
+function toStoredNotification(item: BridgeNotification): StoredNotification {
+  const title =
+    item.title ||
+    (item.actor && item.type ? `${item.actor} ${item.type}` : item.actor || 'Community activity');
+  return {
+    id: `server:${item.id}`,
+    title,
+    body: item.message,
+    url: item.url,
+    receivedAt: item.createdAt || new Date(0).toISOString(),
+    read: !item.isUnread,
+  };
+}
+
+function mergeInbox(
+  serverItems: StoredNotification[],
+  localItems: StoredNotification[],
+): StoredNotification[] {
+  const seen = new Set(
+    serverItems.map((item) => `${item.title.trim().toLowerCase()}|${item.body.trim().toLowerCase()}`),
+  );
+  const uniqueLocal = localItems.filter((item) => {
+    const key = `${item.title.trim().toLowerCase()}|${item.body.trim().toLowerCase()}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return [...serverItems, ...uniqueLocal].sort(
+    (left, right) => Date.parse(right.receivedAt) - Date.parse(left.receivedAt),
   );
 }
 
@@ -77,5 +159,6 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
     title: { color: theme.text, fontWeight: '700', fontSize: 14 },
     body: { color: theme.textMuted, fontSize: 13, marginTop: 4 },
     date: { color: theme.textMuted, fontSize: 11, marginTop: 6 },
+    error: { color: theme.textMuted, fontSize: 12, textAlign: 'center', padding: spacing.md },
   });
 }

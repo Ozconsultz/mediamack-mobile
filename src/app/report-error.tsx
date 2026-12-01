@@ -14,7 +14,7 @@ import { useRouter } from 'expo-router';
 import { Button, Card, Chip, EmptyState } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
 import { APP_VERSION } from '@/config';
-import { openTawkToChat } from '@/lib/tawkto';
+import { tawkToChatUrl } from '@/lib/tawkto';
 import { submitErrorReport, type ErrorReportCategory } from '@/lib/support';
 import { spacing, useAppTheme } from '@/theme';
 
@@ -119,14 +119,15 @@ export default function ReportErrorScreen() {
     ]);
   };
 
-  const openChat = async () => {
-    const opened = await openTawkToChat();
-    if (!opened) {
+  const openChat = () => {
+    if (!tawkToChatUrl()) {
       Alert.alert(
         'Live chat unavailable',
         'Live chat is not configured in this build yet. Send the error report instead and the team will follow up by email.',
       );
+      return;
     }
+    router.push('/live-chat');
   };
 
   if (!user) {

@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FlashList } from '@shopify/flash-list';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { AppHeader } from '@/components/AppHeader';
 import { Avatar } from '@/components/Avatar';
@@ -33,6 +33,14 @@ export default function MessagesScreen() {
   const styles = makeStyles(theme);
   const [bridgeState, setBridgeState] = useState<BridgeState>('checking');
   const [search, setSearch] = useState('');
+  const [screenFocused, setScreenFocused] = useState(true);
+
+  useFocusEffect(
+    useCallback(() => {
+      setScreenFocused(true);
+      return () => setScreenFocused(false);
+    }, []),
+  );
 
   // Other AuthContext versions may expose a manual bridge refresh; optional
   // access keeps this screen compatible with either shape.
@@ -76,6 +84,8 @@ export default function MessagesScreen() {
     },
     enabled: bridgeState === 'ready' && Boolean(user),
     staleTime: 30 * 1000,
+    refetchInterval: screenFocused && bridgeState === 'ready' ? 15000 : false,
+    refetchIntervalInBackground: false,
   });
 
   const allThreads = useMemo(() => {

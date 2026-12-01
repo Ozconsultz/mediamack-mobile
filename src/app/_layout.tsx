@@ -38,6 +38,8 @@ function RootNavigator() {
   }, [router]);
 
   const refreshIncomingNotification = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ['local-notifications'] });
+    void queryClient.invalidateQueries({ queryKey: ['bridge-notifications'] });
     void queryClient.invalidateQueries({ queryKey: ['bridge-threads'] });
     void queryClient.invalidateQueries({ queryKey: ['bridge-thread'] });
   }, [queryClient]);

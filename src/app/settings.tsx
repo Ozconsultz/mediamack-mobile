@@ -11,7 +11,7 @@ import { AI_ASSIST_DISCLOSURE } from '@/lib/aiAssist';
 import { AI_PROVIDERS } from '@/lib/aiKeys';
 import { openExternalUrl } from '@/lib/browser';
 import { GISTWHEEL_SITE_URL } from '@/lib/gistwheelFeed';
-import { openTawkToChat } from '@/lib/tawkto';
+import { tawkToChatUrl } from '@/lib/tawkto';
 import {
   clearDiagnostics,
   saveDiagnosticsReport,
@@ -81,8 +81,13 @@ export default function SettingsScreen() {
     ? ` (bridge ${capabilities.bridge.version})`
     : '';
   const receiptDiagnostics = capabilities.config?.diagnostics?.summary;
+  const expoTotals = receiptDiagnostics?.expo;
+  const lastExpo = receiptDiagnostics?.lastExpo;
   const receiptTotals = receiptDiagnostics?.receipts;
   const lastReceipt = receiptDiagnostics?.lastReceipt;
+  const relayDiagnostics = capabilities.bridge?.push?.diagnostics?.summary;
+  const relayTotals = relayDiagnostics?.push;
+  const lastRelay = relayDiagnostics?.lastRelay;
 
   const setBiometric = async (value: boolean) => {
     try {
@@ -169,14 +174,15 @@ export default function SettingsScreen() {
     }
   };
 
-  const openChat = async () => {
-    const opened = await openTawkToChat();
-    if (!opened) {
+  const openChat = () => {
+    if (!tawkToChatUrl()) {
       Alert.alert(
         'Live chat unavailable',
         'Live chat is not configured in this build yet. You can send an error report or email admin@gistwheel.com.',
       );
+      return;
     }
+    router.push('/live-chat');
   };
 
   return (
@@ -254,8 +260,22 @@ export default function SettingsScreen() {
               detail={
                 receiptTotals
                   ? `${receiptTotals.handedOff ?? 0} handed to FCM/APNs · ${receiptTotals.rejected ?? 0} rejected · ${receiptTotals.pending ?? 0} pending. ${lastReceipt?.code ? `Latest result: ${lastReceipt.code}. ` : ''}Handoff does not confirm display.`
-                  : 'No receipt results are available yet. The companion plugin must be updated.'
+                  : 'No receipt results are available yet.'
               }
+            />
+          ) : null}
+          {expoTotals ? (
+            <StatusBanner
+              tone={lastExpo?.code ? 'bad' : 'busy'}
+              title="Expo push totals"
+              detail={`${expoTotals.messagesAccepted ?? 0} messages accepted · ${expoTotals.messagesRejected ?? 0} rejected. Latest result: ${lastExpo?.status ?? 'unknown'}${lastExpo?.code ? ` (${lastExpo.code})` : ''}. These are site-wide totals, not only this device.`}
+            />
+          ) : null}
+          {relayTotals ? (
+            <StatusBanner
+              tone={(relayTotals.relayRejected ?? 0) > (relayTotals.relayAccepted ?? 0) ? 'bad' : 'busy'}
+              title="Community activity push relay"
+              detail={`${relayTotals.relayAttempts ?? 0} attempts · ${relayTotals.relayAccepted ?? 0} accepted · ${relayTotals.relayRejected ?? 0} rejected. Latest result: ${lastRelay?.status ?? 'unknown'}${lastRelay?.code ? ` (${lastRelay.code})` : ''}.`}
             />
           ) : null}
           <View style={styles.actions}>
@@ -294,7 +314,7 @@ export default function SettingsScreen() {
           ) : null}
           {capabilities.push ? (
             <Text style={styles.footnote}>
-              WordPress Cron checks receipts about one minute after a remote test. Site traffic or an external cron runner must trigger it; refresh diagnostics later to load the result.
+              Expo recommends checking receipts after 15 minutes. WordPress Cron or an external cron runner must trigger the server check; refresh diagnostics afterward.
             </Text>
           ) : null}
         </Card>

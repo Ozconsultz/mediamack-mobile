@@ -11,7 +11,7 @@ import { useServer } from '@/context/ServerContext';
 import { APP_VERSION, SITE_URL } from '@/config';
 import { useUpdate } from '@/context/UpdateContext';
 import { openExternalUrl } from '@/lib/browser';
-import { openTawkToChat } from '@/lib/tawkto';
+import { tawkToChatUrl } from '@/lib/tawkto';
 import { spacing, useAppTheme } from '@/theme';
 
 export default function ProfileScreen() {
@@ -77,7 +77,14 @@ export default function ProfileScreen() {
           } />
           <Row icon="notifications-outline" label="Notifications" onPress={() => router.push('/notifications')} />
           <Row icon="help-buoy-outline" label="Review requests" onPress={() => router.push('/requests')} />
-          <Row icon="headset-outline" label="Live chat" onPress={() => void openTawkToChat()} />
+          <Row
+            icon="headset-outline"
+            label="Live chat"
+            onPress={() => {
+              if (tawkToChatUrl()) router.push('/live-chat');
+              else Alert.alert('Live chat unavailable', 'Live chat is not configured in this build yet.');
+            }}
+          />
           <Row icon="shield-checkmark-outline" label="Report an error" onPress={() => router.push('/report-error')} />
         </Card>
 

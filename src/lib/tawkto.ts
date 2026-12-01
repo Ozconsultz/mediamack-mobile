@@ -1,4 +1,3 @@
-import { openExternalUrl } from '@/lib/browser';
 import { TAWK_TO_CHAT_ID } from '@/config';
 
 /**
@@ -12,8 +11,9 @@ import { TAWK_TO_CHAT_ID } from '@/config';
  * or a raw embed snippet / script source that was pasted before the widget room
  * was split out.
  *
- * The direct chat page is opened in the platform browser. The embed script URL
- * is intentionally never opened on its own because it only returns JavaScript.
+ * The direct chat page is loaded inside the app's native WebView. The embed
+ * script URL is intentionally never opened on its own because it only returns
+ * JavaScript.
  */
 
 /** Captures the chat room path that follows a tawk.to (embed) host. */
@@ -51,11 +51,4 @@ export function tawkToChatUrl(chatId: string = TAWK_TO_CHAT_ID): string {
   } catch {
     return '';
   }
-}
-
-/** Opens the Tawk.to live chat page in the platform browser. */
-export async function openTawkToChat(chatId: string = TAWK_TO_CHAT_ID): Promise<boolean> {
-  const url = tawkToChatUrl(chatId);
-  if (!url) return false;
-  return openExternalUrl(url);
 }

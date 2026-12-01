@@ -44,6 +44,17 @@ export interface RemoteCategory {
 }
 
 export interface PushDiagnosticsSummary {
+  expo?: {
+    batchesAttempted?: number;
+    batchesAccepted?: number;
+    batchesRejected?: number;
+    messagesAccepted?: number;
+    messagesRejected?: number;
+  };
+  lastExpo?: {
+    status?: number;
+    code?: string;
+  };
   receipts?: {
     batchesAttempted?: number;
     handedOff?: number;
@@ -110,6 +121,26 @@ export interface BridgeAppConfig {
     readReceipts?: boolean;
     opaqueIdentity?: boolean;
     [key: string]: boolean | undefined;
+  };
+  push?: {
+    relayReady?: boolean;
+    mediamackConfigured?: boolean;
+    diagnostics?: {
+      summary?: {
+        push?: {
+          relayAttempts?: number;
+          relayAccepted?: number;
+          relayRejected?: number;
+          recipientsSeen?: number;
+          recipientsMapped?: number;
+          recipientsUnmapped?: number;
+        };
+        lastRelay?: {
+          status?: number;
+          code?: string;
+        };
+      };
+    };
   };
   [key: string]: unknown;
 }

@@ -12,8 +12,10 @@ import { ReviewCard } from '@/components/ReviewCard';
 import { Button, Chip, EmptyState, ErrorState, LoadingState } from '@/components/ui';
 import { QUERY_KEYS } from '@/config';
 import { useServer } from '@/context/ServerContext';
+import { useAuth } from '@/context/AuthContext';
 import { openExternalUrl, safeWebUrl } from '@/lib/browser';
 import { getNotifications } from '@/lib/storage';
+import { getBridgeNotifications } from '@/lib/bridge';
 import {
   getAppReviewFeed,
   getCommunityActivity,
@@ -41,7 +43,9 @@ export default function HomeScreen() {
   const router = useRouter();
   const styles = makeStyles(theme);
   const { capabilities } = useServer();
+  const { user } = useAuth();
   const [schema, setSchema] = useState<string | undefined>();
+  const [screenFocused, setScreenFocused] = useState(true);
 
   const schemaCategories = useMemo(
     () =>
@@ -87,24 +91,31 @@ export default function HomeScreen() {
     staleTime: 2 * 60 * 1000,
   });
 
+  const bridgeNotifications = useQuery({
+    queryKey: ['bridge-notifications', 'unread'],
+    queryFn: ({ signal }) => getBridgeNotifications({ filter: 'unread', limit: 100, signal }),
+    enabled: Boolean(user?.id),
+    staleTime: 30 * 1000,
+    refetchInterval: screenFocused && user?.id ? 60000 : false,
+    refetchIntervalInBackground: false,
+  });
+
+  const localNotifications = useQuery({
+    queryKey: ['local-notifications'],
+    queryFn: getNotifications,
+    staleTime: 0,
+  });
+
   const activityItems = asArray<CommunityActivityItem>(communityActivity.data?.items);
   const activityAvailable = communityActivity.data?.available !== false;
 
-  const [unreadNotifications, setUnreadNotifications] = useState(0);
-
   useFocusEffect(
     useCallback(() => {
-      let active = true;
-      void getNotifications()
-        .then((items) => {
-          if (!active) return;
-          setUnreadNotifications(items.filter((item) => !item.read).length);
-        })
-        .catch(() => undefined);
-      return () => {
-        active = false;
-      };
-    }, []),
+      setScreenFocused(true);
+      void localNotifications.refetch();
+      if (user?.id) void bridgeNotifications.refetch();
+      return () => setScreenFocused(false);
+    }, [user?.id, bridgeNotifications.refetch, localNotifications.refetch]),
   );
 
   useFocusEffect(
@@ -144,6 +155,18 @@ export default function HomeScreen() {
     const url = safeWebUrl(leader.url);
     if (url) void openExternalUrl(url);
   };
+
+  const serverUnreadItems = bridgeNotifications.data?.items.filter((item) => item.isUnread) ?? [];
+  const localUnreadItems = (localNotifications.data ?? []).filter(
+    (local) =>
+      !local.read &&
+      !serverUnreadItems.some(
+        (server) =>
+          server.title.trim().toLowerCase() === local.title.trim().toLowerCase() &&
+          server.message.trim().toLowerCase() === local.body.trim().toLowerCase(),
+      ),
+  );
+  const unreadNotifications = serverUnreadItems.length + localUnreadItems.length;
 
   const reviewerLeaders = asArray<ReviewerLeader>(leaders.data?.reviewers);
   const requesterLeaders = asArray<RequesterLeader>(leaders.data?.requesters);

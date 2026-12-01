@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useLocalSearchParams } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { AppHeader } from '@/components/AppHeader';
 import { Avatar } from '@/components/Avatar';
@@ -82,6 +82,7 @@ export default function MessageThreadScreen() {
   const [draft, setDraft] = useState('');
   const draftHydrated = useRef(false);
   const [bridgeState, setBridgeState] = useState<BridgeState>('checking');
+  const [screenFocused, setScreenFocused] = useState(true);
   const styles = makeStyles(theme);
   const scrollRef = useRef<ScrollViewInstance>(null);
   const stickToBottom = useRef(true);
@@ -93,6 +94,13 @@ export default function MessageThreadScreen() {
   const refreshBridgeSession = (
     auth as unknown as { refreshBridgeSession?: () => Promise<unknown> | void }
   ).refreshBridgeSession;
+
+  useFocusEffect(
+    useCallback(() => {
+      setScreenFocused(true);
+      return () => setScreenFocused(false);
+    }, []),
+  );
 
   useEffect(() => {
     let active = true;
@@ -131,6 +139,8 @@ export default function MessageThreadScreen() {
     getNextPageParam: (last) => (last?.hasMore && last.nextCursor ? last.nextCursor : undefined),
     enabled: bridgeState === 'ready' && id > 0,
     staleTime: 30 * 1000,
+    refetchInterval: screenFocused && bridgeState === 'ready' ? 5000 : false,
+    refetchIntervalInBackground: false,
   });
 
   // Opening a thread is an explicit read action. The bridge call is

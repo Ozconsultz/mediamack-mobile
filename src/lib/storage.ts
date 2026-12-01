@@ -177,7 +177,7 @@ export async function storeNotification(item: StoredNotification): Promise<void>
   const current = await getNotifications();
   mmkv.set(
     STORAGE_KEYS.notifications,
-    JSON.stringify([item, ...current].slice(0, 100)),
+    JSON.stringify([item, ...current.filter((stored) => stored.id !== item.id)].slice(0, 100)),
   );
 }
 

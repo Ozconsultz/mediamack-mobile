@@ -426,7 +426,12 @@ export function internalNotificationRoute(raw?: string | null): string | undefin
 }
 
 type NotificationResponseLike = {
-  notification?: { request?: { content?: { data?: unknown } } };
+  notification?: {
+    request?: {
+      identifier?: string;
+      content?: { data?: unknown; title?: string | null; body?: string | null };
+    };
+  };
 };
 
 function urlFromResponse(response: NotificationResponseLike | null | undefined): string | undefined {
@@ -439,6 +444,28 @@ function urlFromResponse(response: NotificationResponseLike | null | undefined):
   return notificationUrl(data);
 }
 
+function notificationFromResponse(
+  response: NotificationResponseLike | null | undefined,
+): StoredNotification | undefined {
+  const content = response?.notification?.request?.content;
+  if (!content || typeof content !== 'object') return undefined;
+  const data =
+    'data' in content && content.data && typeof content.data === 'object'
+      ? (content.data as Record<string, unknown>)
+      : undefined;
+  if (firstString(data?.type) === 'local_test') return undefined;
+  const id = response.notification?.request?.identifier;
+  if (!id) return undefined;
+  return {
+    id,
+    title: content.title ?? '',
+    body: content.body ?? '',
+    url: notificationUrl(data),
+    receivedAt: new Date().toISOString(),
+    read: true,
+  };
+}
+
 /** Handles a tap that happened while the app was not running (SDK 58 API). */
 export async function getInitialNotificationUrl(): Promise<string | undefined> {
   try {
@@ -449,7 +476,9 @@ export async function getInitialNotificationUrl(): Promise<string | undefined> {
     if (typeof api.getLastNotificationResponse !== 'function') return undefined;
     const response = await api.getLastNotificationResponse();
     const url = urlFromResponse(response);
-    if (url) await api.clearLastNotificationResponse?.();
+    const item = notificationFromResponse(response);
+    if (item) await storeNotification(item);
+    if (response) await api.clearLastNotificationResponse?.();
     return url;
   } catch {
     return undefined;

@@ -2,9 +2,18 @@
 
 ![Mediamack banner](assets/banner.png)
 
-A WebView-free native Expo/React Native client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). Version **1.7.0** adds separate local-notification and device-targeted remote-push tests, with clearer status that distinguishes a registered token from confirmed delivery. The companion plugin asynchronously checks Expo receipts to expose FCM credential and device-token errors. It retains the Tawk direct chat page and email-app fallback for error reports. AI remains opt-in, never applies to private messages, and users can bring their own OpenRouter, Gemini or Hugging Face key stored in Android Keystore. Google/LinkedIn sign-in continues to reuse the website's already-registered OAuth callback, and bridge SSO tokens remain signed and stored separately.
+A native Expo/React Native client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). Version **1.8.0** connects the notification bell to BuddyNext, Jetonomy and MVS activity notifications; restores tapped remote notifications to the inbox; and shows server-side Expo and activity-relay diagnostics. Messaging refreshes in the foreground for a more live chat flow. Tawk live chat now opens in a scoped in-app WebView, with an external-browser fallback. Push still depends on valid Expo/EAS credentials and server-side WordPress Cron for receipt checks. AI remains opt-in, never applies to private messages, and users can bring their own OpenRouter, Gemini or Hugging Face key stored in Android Keystore. Google/LinkedIn sign-in continues to reuse the website's already-registered OAuth callback, and bridge SSO tokens remain signed and stored separately.
 
 The app is built for **direct APK distribution** from the website and third-party stores. Releases are published on GitHub and the app checks the GitHub Releases API for updates at launch.
+
+## v1.8.0 changelog
+
+- **Activity inbox:** the bell now reads notifications from the unified Gistwheel bridge inbox as well as local push notifications. The unread count refreshes on focus and periodically while Home is open; tapping the inbox marks server notifications read.
+- **Cold-start notification recovery:** push notifications opened from a terminated app are saved in the notification inbox; duplicate listener/response events are deduplicated.
+- **Push diagnostics:** Settings shows site-wide Expo ticket totals and the bridge activity relay's latest status/code so a `502` rejection or token/credential issue is visible instead of saying only “queued.”
+- **Live messaging:** conversation lists refresh every 15 seconds and open threads every 5 seconds while foregrounded; they pause when off-screen.
+- **In-app support chat:** Tawk's HTML chat page opens inside an Android WebView restricted to Tawk domains. External links can still be opened explicitly in the browser.
+- Requires companion plugin `1.7.3` for receipt timing that follows Expo's recommended 15-minute window; WordPress Cron or an external cron runner must execute scheduled checks.
 
 ## v1.7.0 changelog
 
