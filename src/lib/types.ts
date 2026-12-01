@@ -67,6 +67,24 @@ export interface CommunityLeaders {
   requesters: RequesterLeader[];
 }
 
+/** Public homepage activity row from the companion plugin. */
+export interface CommunityActivityItem {
+  id: string;
+  type: 'review' | 'request' | 'registration' | 'comment';
+  actor: { id: number; name: string; url: string };
+  action: string;
+  title: string;
+  url: string;
+  cta: string;
+  created_at: string;
+  timestamp: number;
+}
+
+export interface CommunityActivity {
+  available: boolean;
+  items: CommunityActivityItem[];
+}
+
 export interface WPPost {
   id: number;
   date: string;

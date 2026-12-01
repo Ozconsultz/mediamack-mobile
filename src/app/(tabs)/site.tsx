@@ -1,4 +1,4 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FlashList } from '@shopify/flash-list';
 import { Image } from 'expo-image';
@@ -7,12 +7,11 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { AppHeader } from '@/components/AppHeader';
 import { Avatar } from '@/components/Avatar';
-import { GistwheelArticleCard } from '@/components/GistwheelArticleCard';
 import { Button, EmptyState, ErrorState, LoadingState } from '@/components/ui';
 import { QUERY_KEYS } from '@/config';
 import { openExternalUrl, safeWebUrl } from '@/lib/browser';
 import { asArray } from '@/lib/guards';
-import { getGistwheelArticles, resolveGistwheelArticleRoute } from '@/lib/gistwheelArticles';
+import { resolveGistwheelArticleRoute } from '@/lib/gistwheelArticles';
 import {
   GISTWHEEL_SITE_URL,
   getGistwheelFeed,
@@ -26,12 +25,6 @@ export default function GistwheelScreen() {
   const theme = useAppTheme();
   const styles = makeStyles(theme);
   const router = useRouter();
-
-  const articles = useQuery({
-    queryKey: [QUERY_KEYS.gistwheelArticles],
-    queryFn: ({ signal }) => getGistwheelArticles({ perPage: 8, signal }),
-    staleTime: 10 * 60 * 1000,
-  });
 
   const feed = useInfiniteQuery({
     queryKey: [QUERY_KEYS.gistwheelFeed],
@@ -99,34 +92,6 @@ export default function GistwheelScreen() {
                 />
               </View>
             </View>
-
-            <View style={styles.sectionHeader}>
-              <View>
-                <Text style={styles.sectionEyebrow}>NATIVE READING</Text>
-                <Text style={styles.sectionTitle}>Latest Gistwheel articles</Text>
-              </View>
-              {articles.isSuccess && (articles.data?.length ?? 0) > 0 ? (
-                <Ionicons name="arrow-forward" size={17} color={theme.primary} />
-              ) : null}
-            </View>
-            {articles.isPending ? <LoadingState label="Loading articles…" /> : null}
-            {articles.isError ? (
-              <ErrorState
-                message="Articles could not be loaded right now."
-                onRetry={() => articles.refetch()}
-              />
-            ) : null}
-            {articles.isSuccess && (articles.data?.length ?? 0) > 0 ? (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.articleRow}
-              >
-                {articles.data?.map((post) => (
-                  <GistwheelArticleCard key={post.id} post={post} />
-                ))}
-              </ScrollView>
-            ) : null}
 
             <View style={styles.sectionHeader}>
               <View>
@@ -411,7 +376,6 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
     },
     sectionEyebrow: { color: theme.primary, fontSize: 10, fontWeight: '900', letterSpacing: 1.1 },
     sectionTitle: { color: theme.text, fontSize: 17, fontWeight: '800', marginTop: 2 },
-    articleRow: { paddingRight: spacing.md, paddingBottom: spacing.xs },
     cardWrap: { marginBottom: spacing.md },
     card: {
       backgroundColor: theme.surface,

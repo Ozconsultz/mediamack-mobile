@@ -35,6 +35,7 @@ export default function SettingsScreen() {
     pushIssue,
     pushCheckedAt,
     retryPushRegistration,
+    resetPushRegistration,
     testPush,
     update,
   } = useSettings();
@@ -117,6 +118,13 @@ export default function SettingsScreen() {
       Alert.alert(
         'Test notification failed',
         error instanceof Error ? error.message : 'The server could not send a test notification.',
+        [
+          { text: 'Close', style: 'cancel' },
+          {
+            text: 'Refresh registration',
+            onPress: () => void resetPushRegistration(),
+          },
+        ],
       );
     } finally {
       setTesting(false);
@@ -192,6 +200,9 @@ export default function SettingsScreen() {
             <Button title="Open notification settings" variant="secondary" onPress={() => void openNotificationSettings()} />
             {capabilities.pushTest && pushStatus === 'ready' ? (
               <Button title="Send test notification" variant="ghost" loading={testing} onPress={() => void sendPushTest()} />
+            ) : null}
+            {capabilities.push && pushStatus === 'ready' ? (
+              <Button title="Refresh device registration" variant="ghost" onPress={() => void resetPushRegistration()} />
             ) : null}
           </View>
           {pushCheckedAt ? (

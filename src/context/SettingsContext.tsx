@@ -30,6 +30,7 @@ interface SettingsContextValue {
   pushIssue: PushIssue | null;
   pushCheckedAt?: string;
   retryPushRegistration: () => Promise<void>;
+  resetPushRegistration: () => Promise<void>;
   testPush: () => Promise<PushTestResult>;
   update: (patch: Partial<AppSettings>) => Promise<void>;
   unlock: () => Promise<boolean>;
@@ -206,6 +207,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     return ok;
   }, []);
 
+  const resetPushRegistration = useCallback(async () => {
+    setPushStatus('registering');
+    setPushIssue(null);
+    await unregisterPushToken();
+    await attemptPushRegistration();
+  }, [attemptPushRegistration]);
+
   const testPush = useCallback(async (): Promise<PushTestResult> => {
     if (pushStatus !== 'ready') {
       throw new Error('Complete push setup before sending a test notification.');
@@ -225,6 +233,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       pushIssue,
       pushCheckedAt,
       retryPushRegistration: attemptPushRegistration,
+      resetPushRegistration,
       testPush,
       update,
       unlock,
@@ -239,6 +248,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       pushIssue,
       pushCheckedAt,
       attemptPushRegistration,
+      resetPushRegistration,
       testPush,
       update,
       unlock,

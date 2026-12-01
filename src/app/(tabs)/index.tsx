@@ -7,7 +7,6 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { AdSlot } from '@/components/AdSlot';
 import { AppHeader } from '@/components/AppHeader';
-import { Avatar } from '@/components/Avatar';
 import { EditorialReviewCard } from '@/components/EditorialReviewCard';
 import { ReviewCard } from '@/components/ReviewCard';
 import { Button, Chip, EmptyState, ErrorState, LoadingState } from '@/components/ui';
@@ -16,16 +15,14 @@ import { useServer } from '@/context/ServerContext';
 import { openExternalUrl, safeWebUrl } from '@/lib/browser';
 import {
   getAppReviewFeed,
+  getCommunityActivity,
   getCommunityLeaders,
   getFallbackReviewFeed,
 } from '@/lib/gistwheel';
-import { getGistwheelFeed, type GistwheelFeedItem } from '@/lib/gistwheelFeed';
-import { resolveCommunityTopic } from '@/lib/gistwheelCommunity';
-import { resolveGistwheelArticleRoute } from '@/lib/gistwheelArticles';
 import { asArray } from '@/lib/guards';
-import { stripHtml } from '@/lib/html';
 import type {
   AppReviewFeedItem,
+  CommunityActivityItem,
   CommunityLeader,
   HomeSchemaCategory,
   EditorialReviewItem,
@@ -84,15 +81,13 @@ export default function HomeScreen() {
   });
 
   const communityActivity = useQuery({
-    queryKey: [QUERY_KEYS.gistwheelFeed, 'home'],
-    queryFn: ({ signal }) => getGistwheelFeed({ perPage: 5, signal }),
-    staleTime: 10 * 60 * 1000,
+    queryKey: ['community-activity'],
+    queryFn: ({ signal }) => getCommunityActivity(7, signal),
+    staleTime: 2 * 60 * 1000,
   });
 
-  const activityItems = useMemo(
-    () => asArray<GistwheelFeedItem>(communityActivity.data?.items),
-    [communityActivity.data],
-  );
+  const activityItems = asArray<CommunityActivityItem>(communityActivity.data?.items);
+  const activityAvailable = communityActivity.data?.available !== false;
 
   useFocusEffect(
     useCallback(() => {
@@ -201,17 +196,17 @@ export default function HomeScreen() {
 
             <Pressable
               style={styles.sectionHeader}
-              onPress={() => router.navigate('/site')}
+              onPress={() => router.navigate('/requests')}
               accessibilityRole="button"
-              accessibilityLabel="Open the Gistwheel community"
+              accessibilityLabel="See all review requests"
             >
               <View style={styles.sectionHeaderCopy}>
                 <Text style={styles.sectionTitle}>Recent Community Activity</Text>
-                <Text style={styles.sectionMeta}>Latest posts and discussions from the community</Text>
+                <Text style={styles.sectionMeta}>Requests, reviews and new members</Text>
               </View>
               {communityActivity.isSuccess && activityItems.length > 0 ? (
                 <View style={styles.sectionHeaderAction}>
-                  <Text style={styles.sectionHeaderLink}>View all</Text>
+                  <Text style={styles.sectionHeaderLink}>View requests</Text>
                   <Ionicons name="arrow-forward" size={15} color={theme.primary} />
                 </View>
               ) : null}
@@ -227,16 +222,22 @@ export default function HomeScreen() {
                 onRetry={() => communityActivity.refetch()}
               />
             ) : null}
-            {communityActivity.isSuccess && activityItems.length === 0 ? (
+            {communityActivity.isSuccess && !activityAvailable ? (
               <EmptyState
-                title="No activity yet"
-                message="Check back soon for new community posts."
+                title="Activity unavailable"
+                message="This site is running an older companion plugin. Update it to show recent community activity."
               />
             ) : null}
-            {communityActivity.isSuccess && activityItems.length > 0 ? (
+            {communityActivity.isSuccess && activityAvailable && activityItems.length === 0 ? (
+              <EmptyState
+                title="No activity yet"
+                message="New requests, reviews and members will appear here."
+              />
+            ) : null}
+            {communityActivity.isSuccess && activityAvailable && activityItems.length > 0 ? (
               <View style={styles.activityList}>
-                {activityItems.slice(0, 3).map((item) => (
-                  <CommunityActivityCard key={String(item.id)} item={item} />
+                {activityItems.map((item) => (
+                  <CommunityActivityCard key={item.id} item={item} />
                 ))}
               </View>
             ) : null}
@@ -334,146 +335,68 @@ export default function HomeScreen() {
   );
 }
 
-function CommunityActivityCard({ item }: { item: GistwheelFeedItem }) {
+const ACTIVITY_META: Record<
+  CommunityActivityItem['type'],
+  { icon: React.ComponentProps<typeof Ionicons>['name']; color: string; background: string }
+> = {
+  request: { icon: 'add-circle-outline', color: '#176BC7', background: 'rgba(23,107,199,0.12)' },
+  review: { icon: 'star-outline', color: '#16A34A', background: 'rgba(22,163,74,0.12)' },
+  registration: { icon: 'person-outline', color: '#0EA5A5', background: 'rgba(14,165,165,0.12)' },
+  comment: { icon: 'chatbubble-outline', color: '#B45309', background: 'rgba(180,83,9,0.12)' },
+};
+
+function CommunityActivityCard({ item }: { item: CommunityActivityItem }) {
   const theme = useAppTheme();
   const styles = makeStyles(theme);
   const router = useRouter();
-
-  const meta = item.link_meta ?? {};
-  const authorName = item.author?.display_name?.trim() || 'Gistwheel member';
-  const title = meta.title?.trim() || 'Community discussion';
-  const body = stripHtml(item.content_html || item.content || '');
-  const description = meta.description ? stripHtml(meta.description) : '';
-  const url = meta.url || item.link_url;
-  const safeUrl = url ? safeWebUrl(url) : undefined;
-
-  const routeQuery = useQuery({
-    queryKey: [
-      'gistwheel-article-route',
-      item.id,
-      meta.post_id ?? null,
-      meta.wp_post_id ?? null,
-      meta.slug ?? null,
-      meta.url ?? null,
-      item.link_url ?? null,
-    ],
-    queryFn: ({ signal }) =>
-      resolveGistwheelArticleRoute(
-        {
-          postId: meta.post_id,
-          wpPostId: meta.wp_post_id,
-          slug: meta.slug ?? item.slug,
-          url: meta.url,
-          linkUrl: item.link_url,
-        },
-        signal,
-      ),
-    enabled: Boolean(meta.post_id || meta.wp_post_id || meta.slug || meta.url || item.link_url),
-    staleTime: 60 * 60 * 1000,
-    retry: false,
-  });
-  const articleId = routeQuery.data?.id;
-
-  const topicQuery = useQuery({
-    queryKey: [
-      'gistwheel-topic-route',
-      item.id,
-      meta.post_id ?? null,
-      meta.wp_post_id ?? null,
-      meta.slug ?? null,
-      meta.url ?? null,
-      item.link_url ?? null,
-    ],
-    queryFn: ({ signal }) =>
-      resolveCommunityTopic(
-        {
-          url: meta.url || item.link_url,
-          postId: meta.post_id ?? meta.wp_post_id ?? undefined,
-          slug: meta.slug ?? item.slug,
-        },
-        signal,
-      ),
-    enabled: Boolean(meta.url || item.link_url || meta.post_id || meta.wp_post_id),
-    staleTime: 60 * 60 * 1000,
-    retry: false,
-  });
-  const topicId = topicQuery.data?.canOpenNative !== false ? topicQuery.data?.topicId : undefined;
+  const meta = ACTIVITY_META[item.type];
+  const safeItemUrl = item.url ? safeWebUrl(item.url) : undefined;
+  const safeActorUrl = item.actor.url ? safeWebUrl(item.actor.url) : undefined;
 
   const open = () => {
-    if (articleId) {
-      router.push({ pathname: '/gistwheel/article/[id]', params: { id: String(articleId) } });
+    if (item.type === 'request') {
+      router.push('/requests');
       return;
     }
-    if (topicId) {
-      router.push({ pathname: '/community/topic/[id]', params: { id: String(topicId) } });
-      return;
-    }
-    if (safeUrl) void openExternalUrl(safeUrl);
+    if (safeItemUrl) void openExternalUrl(safeItemUrl);
+    else if (safeActorUrl) void openExternalUrl(safeActorUrl);
   };
 
-  const pinned = Boolean(item.is_pinned || item.is_announcement);
-  const typeLabel = item.type
-    ? item.type.charAt(0).toUpperCase() + item.type.slice(1)
-    : 'Discussion';
+  const cta =
+    item.cta ||
+    (item.type === 'request'
+      ? 'View request'
+      : item.type === 'registration'
+        ? 'View profile'
+        : item.type === 'review'
+          ? 'Read review'
+          : 'Join discussion');
 
   return (
     <View style={styles.activityCard}>
       <Pressable
         onPress={open}
-        disabled={!articleId && !topicId && !safeUrl}
-        style={({ pressed }) => [styles.activityPress, pressed ? { opacity: 0.92 } : null]}
+        disabled={item.type !== 'request' && !safeItemUrl && !safeActorUrl}
+        style={({ pressed }) => [styles.activityRow, pressed ? { opacity: 0.92 } : null]}
         android_ripple={{ color: theme.surfaceAlt }}
         accessibilityRole="button"
+        accessibilityLabel={`${item.actor.name} ${item.action}${item.title ? ` ${item.title}` : ''}`}
       >
-        <View style={styles.activityTop}>
-          <Avatar name={authorName} uri={item.author?.avatar_url} size={36} />
-          <View style={styles.authorBlock}>
-            <Text style={styles.author} numberOfLines={1}>
-              {authorName}
-            </Text>
-            <Text style={styles.time} numberOfLines={1}>
-              {relativeTime(item.created_at_gmt || item.created_at)}
-            </Text>
-          </View>
-          {pinned ? <Ionicons name="pin" size={15} color={theme.primary} /> : null}
+        <View style={[styles.activityIcon, { backgroundColor: meta.background }]}>
+          <Ionicons name={meta.icon} size={17} color={meta.color} />
         </View>
-
-        {body ? (
-          <Text style={styles.body} numberOfLines={3}>
-            {body}
+        <View style={styles.activityBody}>
+          <Text style={styles.activityLine}>
+            <Text style={styles.activityActor}>{item.actor.name}</Text>
+            <Text style={styles.activityAction}> {item.action}</Text>
+            {item.title ? <Text style={styles.activityTitle}> {item.title}</Text> : null}
           </Text>
-        ) : null}
-
-        <View style={styles.linkBody}>
-          <Text style={styles.linkTitle} numberOfLines={2}>
-            {title}
-          </Text>
-          {description ? (
-            <Text style={styles.description} numberOfLines={2}>
-              {description}
-            </Text>
-          ) : null}
-          <View style={styles.linkFooter}>
-            <Text style={styles.linkAction}>{articleId ? 'Read article' : topicId ? 'Open topic' : safeUrl ? 'Open discussion' : 'Unavailable'}</Text>
-            <Ionicons name="arrow-forward" size={15} color={theme.community} />
-          </View>
-        </View>
-
-        <View style={styles.stats}>
-          <View style={styles.stat}>
-            <Ionicons name="heart-outline" size={16} color={theme.textMuted} />
-            <Text style={styles.statText}>{formatCount(item.reaction_count)}</Text>
-          </View>
-          <View style={styles.stat}>
-            <Ionicons name="chatbubble-outline" size={16} color={theme.textMuted} />
-            <Text style={styles.statText}>{formatCount(item.comment_count)}</Text>
-          </View>
-          <View style={styles.stat}>
-            <Ionicons name="share-outline" size={16} color={theme.textMuted} />
-            <Text style={styles.statText}>{formatCount(item.share_count)}</Text>
-          </View>
-          <View style={styles.spaceType}>
-            <Text style={styles.spaceTypeText}>{item.space_type || 'Open'}</Text>
+          <View style={styles.activityMetaRow}>
+            <Text style={styles.activityTime}>{relativeTime(item.created_at)}</Text>
+            <View style={styles.activityCta}>
+              <Text style={styles.activityCtaText}>{cta}</Text>
+              <Ionicons name="arrow-forward" size={13} color={theme.primary} />
+            </View>
           </View>
         </View>
       </Pressable>
@@ -495,12 +418,6 @@ function relativeTime(value?: string): string {
   const days = Math.floor(hours / 24);
   if (days < 7) return `${days}d ago`;
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-}
-
-function formatCount(value?: number): string {
-  const count = Number(value ?? 0);
-  if (count >= 1000) return `${(count / 1000).toFixed(count >= 10000 ? 0 : 1)}k`;
-  return String(count);
 }
 
 function LeaderSection({
@@ -643,35 +560,29 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
       padding: spacing.md,
       marginBottom: spacing.sm,
     },
-    activityPress: { flex: 1 },
-    activityTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-    authorBlock: { flex: 1 },
-    author: { color: theme.text, fontSize: 14, fontWeight: '700' },
-    time: { color: theme.textMuted, fontSize: 11, marginTop: 2 },
-    body: { color: theme.text, fontSize: 14, lineHeight: 20, marginTop: spacing.md },
-    linkBody: {
-      marginTop: spacing.md,
-      borderWidth: 1,
-      borderColor: theme.border,
-      borderRadius: radius.md,
-      overflow: 'hidden',
-      backgroundColor: theme.background,
+    activityRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
+    activityIcon: {
+      width: 36,
+      height: 36,
+      borderRadius: 11,
+      alignItems: 'center',
+      justifyContent: 'center',
     },
-    linkTitle: { color: theme.text, fontSize: 15, fontWeight: '800', lineHeight: 21 },
-    description: { color: theme.textMuted, fontSize: 12, lineHeight: 18, marginTop: spacing.xs },
-    linkFooter: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: spacing.sm },
-    linkAction: { color: theme.community, fontSize: 12, fontWeight: '800' },
-    stats: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg, marginTop: spacing.md },
-    stat: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-    statText: { color: theme.textMuted, fontSize: 12 },
-    spaceType: {
-      marginLeft: 'auto',
-      backgroundColor: theme.surfaceAlt,
-      borderRadius: radius.pill,
-      paddingHorizontal: spacing.sm,
-      paddingVertical: 4,
+    activityBody: { flex: 1, minWidth: 0 },
+    activityLine: { color: theme.text, fontSize: 14, lineHeight: 21 },
+    activityActor: { color: theme.text, fontWeight: '800' },
+    activityAction: { color: theme.textMuted },
+    activityTitle: { color: theme.text, fontWeight: '700' },
+    activityMetaRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
+      marginTop: 4,
     },
-    spaceTypeText: { color: theme.textMuted, fontSize: 10, fontWeight: '700', textTransform: 'capitalize' },
+    activityTime: { color: theme.textMuted, fontSize: 11 },
+    activityCta: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+    activityCtaText: { color: theme.primary, fontSize: 11, fontWeight: '800' },
     footer: { marginTop: spacing.sm, marginBottom: spacing.md },
   });
 }

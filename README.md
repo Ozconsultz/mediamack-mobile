@@ -2,9 +2,17 @@
 
 ![Mediamack banner](assets/banner.png)
 
-A WebView-free native Expo/React Native client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). Version **1.5.4** adds a Recent Community Activity feed on the home screen, a Settings **Support** card with live chat and privacy-safe error reports mailed to `admin@gistwheel.com`, and the bridge `0.7.0` support endpoint. AI remains opt-in, never applies to private messages, and users can bring their own OpenRouter, Gemini or Hugging Face key stored in Android Keystore. Google/LinkedIn sign-in continues to reuse the website's already-registered OAuth callback, and bridge SSO tokens remain signed and stored separately.
+A WebView-free native Expo/React Native client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). Version **1.5.5** sources the home screen's Recent Community Activity from Mediamack's own request/review/member activity (companion `1.7.0`), removes blog articles from the top of the Gistwheel tab, and makes push delivery recover from dead device tokens. It keeps the Settings **Support** card with live chat and privacy-safe error reports mailed to `admin@gistwheel.com`, and the bridge `0.7.0` support endpoint. AI remains opt-in, never applies to private messages, and users can bring their own OpenRouter, Gemini or Hugging Face key stored in Android Keystore. Google/LinkedIn sign-in continues to reuse the website's already-registered OAuth callback, and bridge SSO tokens remain signed and stored separately.
 
 The app is built for **direct APK distribution** from the website and third-party stores. Releases are published on GitHub and the app checks the GitHub Releases API for updates at launch.
+
+## v1.5.5 changelog
+
+- **Recent Community Activity now matches the website:** the home screen reads Mediamack's own activity feed from companion plugin `1.7.0` — approved reviews, review requests, new members and discussions — instead of the `gistwheel.com` blog feed. Cards open the request board, the public review, the member profile or the discussion.
+- **Gistwheel tab focuses on the community:** the "Latest Gistwheel articles" row is gone, so the tab opens on discussions and topics.
+- **Push delivery recovers from dead tokens:** Expo's `DeviceNotRegistered` and `MismatchedSenderId` tickets now delete the unusable token, and tokens that have not been refreshed by a foreground app open in 90 days are pruned. This stops every future batch from failing on an old install.
+- **Actionable push tests:** a failed test now says when the device token is no longer valid, and Settings adds **Refresh device registration** to unregister and mint the current token again.
+- Activity needs companion plugin `1.7.0`. Older servers show an "Activity unavailable" message and keep the rest of the app working. The new push recovery lives in `1.7.0` as well.
 
 ## v1.5.4 changelog
 
@@ -275,7 +283,7 @@ Firebase/FCM reduces polling and battery work because the OS delivers messages w
 
 ## Releasing an APK
 
-1. Bump `version` in `app.json` and `package.json`, and increment `android.versionCode` in `app.json` (v1.5.2 uses `versionCode: 20`). Ensure the `GOOGLE_SERVICES_JSON` secret is set or `google-services.json` is present.
+1. Bump `version` in `app.json` and `package.json`, and increment `android.versionCode` in `app.json` (v1.5.5 uses `versionCode: 23`). Ensure the `GOOGLE_SERVICES_JSON` secret is set or `google-services.json` is present.
 2. Run `npx tsc --noEmit` and `npx expo export --platform android --output-dir dist`.
 3. Commit and push a tag: `git tag v1.5.2 && git push origin v1.5.2`.
 4. `build-apk.yml` builds a signed ARM-only APK locally on GitHub Actions with EAS-managed credentials and attaches it to the GitHub release.

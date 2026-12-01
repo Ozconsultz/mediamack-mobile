@@ -1,8 +1,10 @@
-import { pagination, request, requestData } from './http';
+import { ApiError, pagination, request, requestData } from './http';
 import { stripHtml } from './html';
 import { getPosts } from './wp';
 import type {
   AppReviewFeedItem,
+  CommunityActivity,
+  CommunityActivityItem,
   CommunityLeader,
   CommunityLeaders,
   CommunityReviewItem,
@@ -784,6 +786,74 @@ export interface RequestTransparency {
   fulfilled: number;
   approved: number;
   items: ReviewRequest[];
+}
+
+const ACTIVITY_TYPES = new Set<CommunityActivityItem['type']>([
+  'review',
+  'request',
+  'registration',
+  'comment',
+]);
+
+/**
+ * Public homepage activity feed supplied by the companion plugin. It mirrors
+ * the Mediamack site's Recent Community Activity panel and never includes
+ * emails or private profile fields.
+ */
+export async function getCommunityActivity(
+  limit = 7,
+  signal?: AbortSignal,
+): Promise<CommunityActivity> {
+  let payload: unknown;
+  try {
+    payload = await requestData<unknown>({
+      path: `${APP_NS}/app/community-activity`,
+      query: { limit },
+      signal,
+    });
+  } catch (error) {
+    // Older companion plugins do not expose the activity route. Treat that as
+    // "not available" instead of a network failure so Home can explain it.
+    if (error instanceof ApiError && (error.status === 404 || error.code === 'rest_no_route')) {
+      return { available: false, items: [] };
+    }
+    throw error;
+  }
+  const root = asRecord(payload);
+  const rows = Array.isArray(root.items) ? root.items : [];
+  const items = rows
+    .map((row): CommunityActivityItem | null => {
+      const item = asRecord(row);
+      const actor = asRecord(item.actor);
+      const type = String(item.type ?? '').toLowerCase();
+      const name = plain(actor.name);
+      const action = plain(item.action);
+      if (!name || !action || !ACTIVITY_TYPES.has(type as CommunityActivityItem['type'])) {
+        return null;
+      }
+      const timestamp = asNumber(item.timestamp, 0);
+      return {
+        id: String(item.id ?? `${type}-${timestamp}-${name}`),
+        type: type as CommunityActivityItem['type'],
+        actor: {
+          id: asNumber(actor.id, 0),
+          name,
+          url: asString(actor.url),
+        },
+        action,
+        title: plain(item.title),
+        url: asString(item.url),
+        cta: plain(item.cta),
+        created_at: asString(item.created_at),
+        timestamp,
+      };
+    })
+    .filter((item): item is CommunityActivityItem => Boolean(item));
+
+  return {
+    available: root.available !== false,
+    items,
+  };
 }
 
 /** Public, sanitized request board supplied by the companion plugin. */
