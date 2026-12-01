@@ -2,9 +2,17 @@
 
 ![Mediamack banner](assets/banner.png)
 
-A WebView-free native Expo/React Native client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). Version **1.5.2** fixes new-conversation creation by creating the thread before sending the first message, surfaces safe server reasons for messaging failures, and fixes Android push registration by supplying the required Firebase client config at build time. AI remains opt-in, never applies to private messages, and users can bring their own OpenRouter, Gemini or Hugging Face key stored in Android Keystore. Google/LinkedIn sign-in continues to reuse the website's already-registered OAuth callback, and bridge SSO tokens remain signed and stored separately.
+A WebView-free native Expo/React Native client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). Version **1.5.4** adds a Recent Community Activity feed on the home screen, a Settings **Support** card with live chat and privacy-safe error reports mailed to `admin@gistwheel.com`, and the bridge `0.7.0` support endpoint. AI remains opt-in, never applies to private messages, and users can bring their own OpenRouter, Gemini or Hugging Face key stored in Android Keystore. Google/LinkedIn sign-in continues to reuse the website's already-registered OAuth callback, and bridge SSO tokens remain signed and stored separately.
 
 The app is built for **direct APK distribution** from the website and third-party stores. Releases are published on GitHub and the app checks the GitHub Releases API for updates at launch.
+
+## v1.5.4 changelog
+
+- **Recent Community Activity:** the home screen now shows the latest three public community posts from the Gistwheel feed. Each card shows the author, time, post text, link preview and reaction/comment/share counts, and opens the native article or community topic when it can be resolved. **View all** switches to the Community tab.
+- **Support card:** Settings now groups **Live chat**, **Report an error** and **Visit community** in one place. Live chat opens the configured Tawk.to room; when no room is configured the app explains that instead of opening a dead link.
+- **Privacy-safe error reports:** a new `/report-error` screen sends the category, message, optional reproduction steps and app/platform version to the authenticated bridge. Bridge `0.7.0` validates the payload and mails `admin@gistwheel.com`. No tokens, emails, provider keys or private messages are included.
+- **Bridge `0.7.0`:** adds `POST /gistwheel-bridge/v1/support/error-reports` with category validation, length limits, sanitization and a diagnostics counter.
+- Live chat requires `extra.tawkToChatId` in `app.json` (or `TAWK_TO_CHAT_ID` at build time). Error reports require bridge `0.7.0`; older bridges keep the rest of the app working.
 
 ## v1.5.2 changelog
 
@@ -100,7 +108,7 @@ The app is built for **direct APK distribution** from the website and third-part
 | AI writing assist | **Settings → AI writing assist** and **AI providers and keys**, then “AI write” in public topic/review/request composers | Opt-in only; Pollinations needs no key; OpenRouter/Gemini/Hugging Face are BYOK; never used in Messages |
 | Ads | No ad rendering; no AdMob SDK and no ad crash surface | Ads are disabled at runtime; no action needed |
 
-> **Important:** installing a new APK is required for app-side changes. Companion plugin `1.5.3` is required for schema review requests, complete schema chips, signed push relay, feature flags and the push test; private bridge plugin `0.5.0` on `gistwheel.com` is required for native topics, all-message push, cross-site member search, conversation creation and read receipts. Older versions keep the old behaviour and hide unavailable features.
+> **Important:** installing a new APK is required for app-side changes. Companion plugin `1.6.0` is required for schema review requests, complete schema chips, signed push relay, feature flags and the push test; private bridge plugin `0.7.0` on `gistwheel.com` is required for support error reports plus native topics, all-message push, cross-site member search, conversation creation and read receipts. Older versions keep the old behaviour and hide unavailable features.
 
 ## Architecture
 
