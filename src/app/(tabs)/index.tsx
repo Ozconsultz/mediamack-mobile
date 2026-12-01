@@ -199,15 +199,23 @@ export default function HomeScreen() {
 
             <AdSlot />
 
-            <View style={styles.sectionHeader}>
-              <View>
+            <Pressable
+              style={styles.sectionHeader}
+              onPress={() => router.push('/site')}
+              accessibilityRole="button"
+              accessibilityLabel="Open the Gistwheel community"
+            >
+              <View style={styles.sectionHeaderCopy}>
                 <Text style={styles.sectionTitle}>Recent Community Activity</Text>
                 <Text style={styles.sectionMeta}>Latest posts and discussions from the community</Text>
               </View>
               {communityActivity.isSuccess && activityItems.length > 0 ? (
-                <Ionicons name="arrow-forward" size={17} color={theme.primary} />
+                <View style={styles.sectionHeaderAction}>
+                  <Text style={styles.sectionHeaderLink}>View all</Text>
+                  <Ionicons name="arrow-forward" size={15} color={theme.primary} />
+                </View>
               ) : null}
-            </View>
+            </Pressable>
             {communityActivity.isPending ? <LoadingState label="Loading community activity…" /> : null}
             {communityActivity.isError ? (
               <ErrorState
@@ -620,6 +628,9 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
       justifyContent: 'space-between',
       marginBottom: spacing.sm,
     },
+    sectionHeaderCopy: { flex: 1, paddingRight: spacing.sm },
+    sectionHeaderAction: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingBottom: 2 },
+    sectionHeaderLink: { color: theme.primary, fontSize: 12, fontWeight: '800' },
     sectionTitle: { color: theme.text, fontSize: 17, fontWeight: '800' },
     sectionMeta: { color: theme.textMuted, fontSize: 11 },
     chips: { paddingRight: spacing.md, marginBottom: spacing.sm },
