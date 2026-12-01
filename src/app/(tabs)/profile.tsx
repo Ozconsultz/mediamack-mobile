@@ -11,6 +11,7 @@ import { useServer } from '@/context/ServerContext';
 import { APP_VERSION, SITE_URL } from '@/config';
 import { useUpdate } from '@/context/UpdateContext';
 import { openExternalUrl } from '@/lib/browser';
+import { openTawkToChat } from '@/lib/tawkto';
 import { spacing, useAppTheme } from '@/theme';
 
 export default function ProfileScreen() {
@@ -71,15 +72,13 @@ export default function ProfileScreen() {
 
         <Text style={styles.section}>Your account</Text>
         <Card>
-          <Row
-            icon="chatbubble-outline"
-            label="Messages"
-            onPress={() =>
-              user ? router.push('/messages') : router.push('/login?next=/messages')
-            }
-          />
+          <Row icon="chatbubble-outline" label="Messages" onPress={() =>
+            user ? router.push('/messages') : router.push('/login?next=/messages')
+          } />
           <Row icon="notifications-outline" label="Notifications" onPress={() => router.push('/notifications')} />
           <Row icon="help-buoy-outline" label="Review requests" onPress={() => router.push('/requests')} />
+          <Row icon="headset-outline" label="Live chat" onPress={() => void openTawkToChat()} />
+          <Row icon="shield-checkmark-outline" label="Report an error" onPress={() => router.push('/report-error')} />
         </Card>
 
         <Text style={styles.section}>App</Text>
