@@ -249,7 +249,8 @@ export default function SettingsScreen() {
           <SectionHeading icon="headset-outline" title="Support" subtitle="Live help and error reports" />
           <Text style={styles.body}>
             Need help or ran into a problem? Start a live chat with the team or send a privacy-safe error report.
-            Error reports are delivered to admin@gistwheel.com.
+            If the server cannot confirm delivery, the report screen can open your email app addressed to
+            admin@gistwheel.com.
           </Text>
           <View style={styles.actions}>
             <Button title="Live chat" variant="primary" onPress={() => void openChat()} />

@@ -12,8 +12,8 @@ import { TAWK_TO_CHAT_ID } from '@/config';
  * or a raw embed snippet / script source that was pasted before the widget room
  * was split out.
  *
- * The widget itself is opened in the platform browser, which is the supported
- * host for the Tawk.to live chat script.
+ * The direct chat page is opened in the platform browser. The embed script URL
+ * is intentionally never opened on its own because it only returns JavaScript.
  */
 
 /** Captures the chat room path that follows a tawk.to (embed) host. */
@@ -26,7 +26,7 @@ function cleanRoomPath(value: string): string {
   return withoutScript.replace(/^\/+/, '').replace(/\/+$/, '');
 }
 
-/** Returns the absolute Tawk.to chat URL for a room id. */
+/** Returns the direct Tawk.to chat page for a room id or embed snippet. */
 export function tawkToChatUrl(chatId: string = TAWK_TO_CHAT_ID): string {
   const raw = chatId.trim();
   if (!raw) return '';
@@ -36,20 +36,24 @@ export function tawkToChatUrl(chatId: string = TAWK_TO_CHAT_ID): string {
   const parts = roomPath.split('/').filter((part) => part.length > 0);
   if (parts.length === 0) return '';
 
-  // Bare `<accountKey>/<widgetId>` pairs belong to the widget host, while a
-  // single-segment value is a bare Tawk.to room id. Values that already carried
-  // a tawk.to host keep that host, so embed snippets and script sources always
-  // resolve to the chat window instead of the raw integration code.
-  const embedHost = match ? /embed/i.test(match[0]) : parts.length > 1;
-  const base = embedHost ? 'https://embed.tawk.to' : 'https://tawk.to';
+  if (parts[0].toLowerCase() === 'chat') parts.shift();
+  if (parts.length === 0) return '';
+
+  // A single room id keeps the legacy direct-link format. Embed identifiers
+  // and /chat/ URLs use Tawk's HTML chat page, not its JavaScript embed source.
+  if (parts.length === 1) {
+    return `https://tawk.to/${encodeURIComponent(parts[0])}`;
+  }
+
   try {
-    return new URL(`${base}/${parts.join('/')}`).toString();
+    const room = parts.map((part) => encodeURIComponent(part)).join('/');
+    return new URL(`https://tawk.to/chat/${room}?layout=modern`).toString();
   } catch {
     return '';
   }
 }
 
-/** Opens the Tawk.to live chat room in the platform browser. */
+/** Opens the Tawk.to live chat page in the platform browser. */
 export async function openTawkToChat(chatId: string = TAWK_TO_CHAT_ID): Promise<boolean> {
   const url = tawkToChatUrl(chatId);
   if (!url) return false;

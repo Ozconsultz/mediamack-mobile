@@ -1,11 +1,19 @@
 import { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  Alert,
+  Linking,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Button, Card, Chip, EmptyState } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
 import { APP_VERSION } from '@/config';
-import { Platform } from 'react-native';
 import { openTawkToChat } from '@/lib/tawkto';
 import { submitErrorReport, type ErrorReportCategory } from '@/lib/support';
 import { spacing, useAppTheme } from '@/theme';
@@ -57,24 +65,58 @@ export default function ReportErrorScreen() {
       });
       if (result.ok && result.sent) {
         Alert.alert(
-          'Report sent',
-          'Thanks for reporting. Our support team will review it and follow up via email.',
+          'Report submitted',
+          'The support server accepted the report, but cannot confirm inbox delivery.',
+          [
+            { text: 'Done', onPress: () => router.back() },
+            { text: 'Email directly', onPress: () => void emailReport() },
+          ],
         );
-        router.back();
       } else {
-        Alert.alert(
-          'Report not sent',
-          'The report could not be delivered right now. Please try again later or use the live chat.',
+        offerEmailFallback(
+          'Report not delivered',
+          'The support server could not confirm that email was sent. You can try your email app instead.',
         );
       }
     } catch (error) {
-      Alert.alert(
-        'Report failed',
+      offerEmailFallback(
+        'Could not confirm delivery',
         error instanceof Error ? error.message : 'The report could not be sent. Please try again.',
       );
     } finally {
       setSending(false);
     }
+  };
+
+  const emailReport = async () => {
+    const subject = `[Mediamack] ${category.toUpperCase()} report`;
+    const body = [
+      'Mediamack error report',
+      `App version: ${APP_VERSION}`,
+      `Platform: ${Platform.OS} ${String(Platform.Version ?? '')}`.trim(),
+      '',
+      'What happened:',
+      message.trim(),
+      ...(steps.trim() ? ['', 'Steps to reproduce:', steps.trim()] : []),
+    ].join('\n');
+
+    try {
+      await Linking.openURL(
+        `mailto:admin@gistwheel.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`,
+      );
+    } catch {
+      Alert.alert(
+        'Email unavailable',
+        'No email app could be opened. Please try again later or contact support through live chat.',
+      );
+    }
+  };
+
+  const offerEmailFallback = (title: string, detail: string) => {
+    Alert.alert(title, detail, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Email instead', onPress: () => void emailReport() },
+    ]);
   };
 
   const openChat = async () => {
