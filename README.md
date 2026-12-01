@@ -2,9 +2,13 @@
 
 ![Mediamack banner](assets/banner.png)
 
-A WebView-free native Expo/React Native client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). Version **1.5.7** sources the home screen's Recent Community Activity from Mediamack's own request/review/member activity (companion `1.7.0`), removes blog articles from the top of the Gistwheel tab, makes push delivery recover from dead device tokens, wires the Tawk.to live chat widget, and hardens the chat room resolution so raw embed snippets open the chat window instead of the integration code. It keeps the Settings **Support** card with live chat and privacy-safe error reports mailed to `admin@gistwheel.com`, and the bridge `0.7.0` support endpoint. AI remains opt-in, never applies to private messages, and users can bring their own OpenRouter, Gemini or Hugging Face key stored in Android Keystore. Google/LinkedIn sign-in continues to reuse the website's already-registered OAuth callback, and bridge SSO tokens remain signed and stored separately.
+A WebView-free native Expo/React Native client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). Version **1.5.8** sources the home screen's Recent Community Activity from Mediamack's own request/review/member activity (companion `1.7.0`), removes blog articles from the top of the Gistwheel tab, makes push delivery recover from dead device tokens, wires the Tawk.to live chat widget, hardens the chat room resolution so raw embed snippets open the chat window instead of the integration code, and adds an unread badge to the in-app notifications bell. It keeps the Settings **Support** card with live chat and privacy-safe error reports mailed to `admin@gistwheel.com`, and the bridge `0.7.0` support endpoint. AI remains opt-in, never applies to private messages, and users can bring their own OpenRouter, Gemini or Hugging Face key stored in Android Keystore. Google/LinkedIn sign-in continues to reuse the website's already-registered OAuth callback, and bridge SSO tokens remain signed and stored separately.
 
 The app is built for **direct APK distribution** from the website and third-party stores. Releases are published on GitHub and the app checks the GitHub Releases API for updates at launch.
+
+## v1.5.8 changelog
+
+- **In-app notification bell badge:** the home screen notifications bell now shows a count badge of unread notifications, refreshed on focus, so users can see attention without opening the bell.
 
 ## v1.5.7 changelog
 

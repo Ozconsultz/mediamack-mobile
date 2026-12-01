@@ -13,6 +13,7 @@ import { Button, Chip, EmptyState, ErrorState, LoadingState } from '@/components
 import { QUERY_KEYS } from '@/config';
 import { useServer } from '@/context/ServerContext';
 import { openExternalUrl, safeWebUrl } from '@/lib/browser';
+import { getNotifications } from '@/lib/storage';
 import {
   getAppReviewFeed,
   getCommunityActivity,
@@ -88,6 +89,23 @@ export default function HomeScreen() {
 
   const activityItems = asArray<CommunityActivityItem>(communityActivity.data?.items);
   const activityAvailable = communityActivity.data?.available !== false;
+
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      void getNotifications()
+        .then((items) => {
+          if (!active) return;
+          setUnreadNotifications(items.filter((item) => !item.read).length);
+        })
+        .catch(() => undefined);
+      return () => {
+        active = false;
+      };
+    }, []),
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -167,14 +185,21 @@ export default function HomeScreen() {
                   >
                     <Ionicons name="search" size={22} color={theme.text} />
                   </Pressable>
-                  <Pressable
-                    onPress={() => router.push('/notifications')}
-                    hitSlop={8}
-                    accessibilityRole="button"
-                    accessibilityLabel="Notifications"
-                  >
-                    <Ionicons name="notifications-outline" size={22} color={theme.text} />
-                  </Pressable>
+                  <View style={styles.bellWrap}>
+                    <Pressable
+                      onPress={() => router.push('/notifications')}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel="Notifications"
+                    >
+                      <Ionicons name="notifications-outline" size={22} color={theme.text} />
+                    </Pressable>
+                    {unreadNotifications > 0 ? (
+                      <View style={[styles.badge, { backgroundColor: theme.community }]}>
+                        <Text style={styles.badgeText}>{String(unreadNotifications)}</Text>
+                      </View>
+                    ) : null}
+                  </View>
                 </>
               }
             />
@@ -495,6 +520,20 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: theme.background },
     content: { paddingHorizontal: spacing.md, paddingBottom: spacing.xl },
+    bellWrap: { position: 'relative', padding: spacing.xs },
+    badge: {
+      position: 'absolute',
+      top: -2,
+      right: -4,
+      minWidth: 17,
+      height: 17,
+      borderRadius: 8.5,
+      backgroundColor: theme.community,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: 4,
+    },
+    badgeText: { color: '#FFFFFF', fontSize: 10, fontWeight: '800' },
     hero: {
       flexDirection: 'row',
       alignItems: 'center',
