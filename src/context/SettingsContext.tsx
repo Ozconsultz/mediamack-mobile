@@ -5,6 +5,7 @@ import { useAuth } from './AuthContext';
 import { useServer } from './ServerContext';
 import { authenticateWithBiometrics, isBiometricAvailable, watchAppBackground } from '@/lib/biometric';
 import {
+  clearCachedPushToken,
   getCachedPushToken,
   makePushIssue,
   pushIssueFromError,
@@ -85,6 +86,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     try {
       const result = await syncPushToken(token);
       if (!result.registered) {
+        // The server rejected this device token, so replaying it can never
+        // succeed again. Drop the cached token and let the next registration
+        // mint a fresh one instead of failing forever on the same dead token.
+        clearCachedPushToken();
         setPushIssue({
           ...makePushIssue(
             'server-registration-failed',

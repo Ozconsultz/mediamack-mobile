@@ -212,6 +212,15 @@ export function getCachedPushToken(): string | undefined {
   }
 }
 
+/** Drops the cached device token after the server rejected it as stale. */
+export function clearCachedPushToken(): void {
+  try {
+    mmkv.delete(STORAGE_KEYS.pushToken);
+  } catch {
+    // Best-effort local cleanup; the next registration mints a fresh token.
+  }
+}
+
 /**
  * Watches for Expo token rotation and caches the replacement immediately.
  * The callback is responsible for re-registering it on the server.
