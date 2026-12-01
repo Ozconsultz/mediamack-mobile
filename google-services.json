@@ -1,0 +1,40 @@
+{
+  "project_info": {
+    "project_number": "41648527853",
+    "firebase_url": "https://car-esviyd.firebaseio.com",
+    "project_id": "car-esviyd",
+    "storage_bucket": "car-esviyd.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:41648527853:android:fd206147d46f5059c1afe4",
+        "android_client_info": {
+          "package_name": "com.gistwheel.mediamack"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "41648527853-sfmhctpagnp4pug1ocp9p1hkt4vbqcck.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCCedZBt77Kcd8cKTZ726M7EYk3Ugxg-TI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "41648527853-sfmhctpagnp4pug1ocp9p1hkt4vbqcck.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
