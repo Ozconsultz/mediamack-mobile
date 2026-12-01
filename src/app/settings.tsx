@@ -17,7 +17,7 @@ import {
   saveDiagnosticsReport,
   shareDiagnostics,
 } from '@/lib/diagnostics';
-import { openNotificationSettings } from '@/lib/notifications';
+import { openNotificationSettings, scheduleLocalNotificationTest } from '@/lib/notifications';
 import { clearNotifications } from '@/lib/storage';
 import { useUpdate } from '@/context/UpdateContext';
 import { radius, spacing, useAppTheme } from '@/theme';
@@ -39,15 +39,19 @@ export default function SettingsScreen() {
     testPush,
     update,
   } = useSettings();
-  const { capabilities } = useServer();
+  const { capabilities, refresh: refreshServer } = useServer();
   const { check } = useUpdate();
   const [checking, setChecking] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [testingLocal, setTestingLocal] = useState(false);
+  const [refreshingDiagnostics, setRefreshingDiagnostics] = useState(false);
+  const [pushTestMessage, setPushTestMessage] = useState<string>();
+  const [pushTestFailed, setPushTestFailed] = useState(false);
 
   const pushTone: StatusTone = !capabilities.push
     ? 'off'
     : pushStatus === 'ready'
-      ? 'good'
+      ? 'busy'
       : pushStatus === 'registering'
         ? 'busy'
         : pushStatus === 'error'
@@ -58,7 +62,7 @@ export default function SettingsScreen() {
     !capabilities.push
       ? 'Push unavailable'
       : pushStatus === 'ready'
-        ? 'This device is registered'
+        ? 'Device registered; delivery unverified'
         : pushStatus === 'registering'
           ? 'Registering this device…'
           : pushStatus === 'error'
@@ -70,12 +74,15 @@ export default function SettingsScreen() {
     : !capabilities.push
       ? 'Requires the companion plugin on this website.'
       : pushStatus === 'ready'
-        ? 'Message alerts and article notifications can reach this device.'
+        ? 'The server saved this device token. Run a remote test to check its delivery path.'
         : 'New articles and private conversation alerts.';
 
   const bridgeVersion = capabilities.bridge?.version
     ? ` (bridge ${capabilities.bridge.version})`
     : '';
+  const receiptDiagnostics = capabilities.config?.diagnostics?.summary;
+  const receiptTotals = receiptDiagnostics?.receipts;
+  const lastReceipt = receiptDiagnostics?.lastReceipt;
 
   const setBiometric = async (value: boolean) => {
     try {
@@ -113,11 +120,15 @@ export default function SettingsScreen() {
     setTesting(true);
     try {
       const result = await testPush();
-      Alert.alert('Test notification', result.message);
+      setPushTestFailed(result.delivery !== 'queued');
+      setPushTestMessage(result.message);
     } catch (error) {
+      const message = error instanceof Error ? error.message : 'The server could not send a test notification.';
+      setPushTestFailed(true);
+      setPushTestMessage(message);
       Alert.alert(
         'Test notification failed',
-        error instanceof Error ? error.message : 'The server could not send a test notification.',
+        message,
         [
           { text: 'Close', style: 'cancel' },
           {
@@ -128,6 +139,33 @@ export default function SettingsScreen() {
       );
     } finally {
       setTesting(false);
+    }
+  };
+
+  const sendLocalTest = async () => {
+    setTestingLocal(true);
+    try {
+      await scheduleLocalNotificationTest();
+      Alert.alert(
+        'Local notification scheduled',
+        'If it appears, Android permissions and local notification display are working. This does not test Firebase or remote delivery.',
+      );
+    } catch (error) {
+      Alert.alert(
+        'Local notification failed',
+        error instanceof Error ? error.message : 'Android could not schedule a local notification.',
+      );
+    } finally {
+      setTestingLocal(false);
+    }
+  };
+
+  const refreshPushDiagnostics = async () => {
+    setRefreshingDiagnostics(true);
+    try {
+      await refreshServer();
+    } finally {
+      setRefreshingDiagnostics(false);
     }
   };
 
@@ -183,7 +221,11 @@ export default function SettingsScreen() {
         </Card>
 
         <Card style={styles.card}>
-          <SectionHeading icon="notifications-outline" title="Notifications" subtitle="Registration runs automatically while you are signed in" />
+          <SectionHeading
+            icon="notifications-outline"
+            title="Notifications"
+            subtitle="Check device display and remote delivery separately"
+          />
           <SettingRow
             icon="notifications-outline"
             label="Push notifications"
@@ -193,13 +235,55 @@ export default function SettingsScreen() {
             onChange={(value) => void update({ notificationsEnabled: value })}
           />
           <StatusBanner tone={pushTone} title={pushTitle} detail={pushIssue?.detail} />
+          {pushStatus === 'ready' ? (
+            <Text style={styles.footnote}>
+              Registration only confirms the server saved this device token. It does not confirm Firebase delivery.
+            </Text>
+          ) : null}
+          {pushTestMessage ? (
+            <StatusBanner
+              tone={pushTestFailed ? 'bad' : 'busy'}
+              title={pushTestFailed ? 'Remote test failed' : 'Remote test queued'}
+              detail={pushTestMessage}
+            />
+          ) : null}
+          {capabilities.push ? (
+            <StatusBanner
+              tone={lastReceipt?.code ? 'bad' : receiptTotals ? 'busy' : 'off'}
+              title="Server receipt diagnostics"
+              detail={
+                receiptTotals
+                  ? `${receiptTotals.handedOff ?? 0} handed to FCM/APNs · ${receiptTotals.rejected ?? 0} rejected · ${receiptTotals.pending ?? 0} pending. ${lastReceipt?.code ? `Latest result: ${lastReceipt.code}. ` : ''}Handoff does not confirm display.`
+                  : 'No receipt results are available yet. The companion plugin must be updated.'
+              }
+            />
+          ) : null}
           <View style={styles.actions}>
             {pushStatus === 'error' && capabilities.push ? (
               <Button title="Retry setup" variant="primary" onPress={() => void retryPushRegistration()} />
             ) : null}
             <Button title="Open notification settings" variant="secondary" onPress={() => void openNotificationSettings()} />
+            {capabilities.push ? (
+              <Button
+                title="Refresh server diagnostics"
+                variant="secondary"
+                loading={refreshingDiagnostics}
+                onPress={() => void refreshPushDiagnostics()}
+              />
+            ) : null}
+            <Button
+              title="Test local notification"
+              variant="secondary"
+              loading={testingLocal}
+              onPress={() => void sendLocalTest()}
+            />
             {capabilities.pushTest && pushStatus === 'ready' ? (
-              <Button title="Send test notification" variant="ghost" loading={testing} onPress={() => void sendPushTest()} />
+              <Button
+                title="Test remote push"
+                variant="primary"
+                loading={testing}
+                onPress={() => void sendPushTest()}
+              />
             ) : null}
             {capabilities.push && pushStatus === 'ready' ? (
               <Button title="Refresh device registration" variant="ghost" onPress={() => void resetPushRegistration()} />
@@ -207,6 +291,11 @@ export default function SettingsScreen() {
           </View>
           {pushCheckedAt ? (
             <Text style={styles.footnote}>Last checked {formatTime(pushCheckedAt)}</Text>
+          ) : null}
+          {capabilities.push ? (
+            <Text style={styles.footnote}>
+              WordPress Cron checks receipts about one minute after a remote test. Site traffic or an external cron runner must trigger it; refresh diagnostics later to load the result.
+            </Text>
           ) : null}
         </Card>
 

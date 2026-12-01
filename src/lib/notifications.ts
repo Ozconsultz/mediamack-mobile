@@ -33,6 +33,7 @@ export interface PushTokenResult {
 export interface PushTestResult {
   sent: boolean;
   message: string;
+  delivery: 'queued' | 'not-accepted';
 }
 
 export interface PushSyncResult {
@@ -265,11 +266,19 @@ export async function syncPushToken(token: string): Promise<PushSyncResult> {
 
 /** Sends one account-scoped test notification through the companion plugin. */
 export async function sendTestPush(): Promise<PushTestResult> {
-  const response = await requestData<{ sent?: boolean; accepted?: number }>({
+  const token = getCachedPushToken();
+  if (!token) throw new Error('This device has no registered push token. Refresh device registration first.');
+
+  const response = await requestData<{
+    sent?: boolean;
+    accepted?: number;
+    delivery?: string;
+    message?: string;
+  }>({
     path: '/mediamack/v1/push/test',
     method: 'POST',
     auth: true,
-    body: {},
+    body: { token },
     timeoutMs: 20000,
   });
   const sent = Boolean(
@@ -277,10 +286,39 @@ export async function sendTestPush(): Promise<PushTestResult> {
   );
   return {
     sent,
-    message: sent
-      ? 'The push service accepted the test notification. It should appear on this device shortly.'
-      : 'The push service did not accept the test notification.',
+    delivery: sent ? 'queued' : 'not-accepted',
+    message:
+      firstString(response?.message) ??
+      (sent
+        ? 'Expo accepted the test request. Delivery to this device is not confirmed yet.'
+        : 'The push service did not accept the test notification.'),
   };
+}
+
+/** Posts a local notification to distinguish Android display/permission issues from remote delivery. */
+export async function scheduleLocalNotificationTest(): Promise<void> {
+  if (Platform.OS === 'web') {
+    throw new Error('Local notifications are not available on web.');
+  }
+
+  await ensureAndroidChannels();
+  let permission = await Notifications.getPermissionsAsync();
+  if (permission.status !== 'granted') {
+    permission = await Notifications.requestPermissionsAsync();
+  }
+  if (permission.status !== 'granted') {
+    throw new Error('Notification permission is not enabled for Mediamack.');
+  }
+
+  await Notifications.scheduleNotificationAsync({
+    content: {
+      title: 'Mediamack notification test',
+      body: 'Local notifications are showing on this device.',
+      data: { type: 'local_test' },
+      sound: 'default',
+    },
+    trigger: null,
+  });
 }
 
 export async function unregisterPushToken(): Promise<void> {
@@ -448,6 +486,7 @@ export function startNotificationListeners(
   const received = Notifications.addNotificationReceivedListener((notification) => {
     const content = notification.request.content;
     const data = content.data as Record<string, unknown> | undefined;
+    if (firstString(data?.type) === 'local_test') return;
     onReceived?.(data);
     const item: StoredNotification = {
       id: notification.request.identifier,
@@ -463,7 +502,9 @@ export function startNotificationListeners(
 
   const response = Notifications.addNotificationResponseReceivedListener((event) => {
     const content = event.notification.request.content;
-    const url = notificationUrl(content.data as Record<string, unknown> | undefined);
+    const data = content.data as Record<string, unknown> | undefined;
+    if (firstString(data?.type) === 'local_test') return;
+    const url = notificationUrl(data);
     void storeNotification({
       id: event.notification.request.identifier,
       title: content.title ?? '',

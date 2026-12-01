@@ -2,9 +2,15 @@
 
 ![Mediamack banner](assets/banner.png)
 
-A WebView-free native Expo/React Native client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). Version **1.6.0** opens Tawk.to's direct chat page rather than its raw JavaScript embed, and offers an email-app fallback when a support report's delivery cannot be confirmed. It retains the in-app push test and device-registration recovery tools; push delivery still depends on valid device tokens and working server-side Expo/FCM delivery. AI remains opt-in, never applies to private messages, and users can bring their own OpenRouter, Gemini or Hugging Face key stored in Android Keystore. Google/LinkedIn sign-in continues to reuse the website's already-registered OAuth callback, and bridge SSO tokens remain signed and stored separately.
+A WebView-free native Expo/React Native client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). Version **1.7.0** adds separate local-notification and device-targeted remote-push tests, with clearer status that distinguishes a registered token from confirmed delivery. The companion plugin asynchronously checks Expo receipts to expose FCM credential and device-token errors. It retains the Tawk direct chat page and email-app fallback for error reports. AI remains opt-in, never applies to private messages, and users can bring their own OpenRouter, Gemini or Hugging Face key stored in Android Keystore. Google/LinkedIn sign-in continues to reuse the website's already-registered OAuth callback, and bridge SSO tokens remain signed and stored separately.
 
 The app is built for **direct APK distribution** from the website and third-party stores. Releases are published on GitHub and the app checks the GitHub Releases API for updates at launch.
+
+## v1.7.0 changelog
+
+- **Push diagnostics rebuilt around delivery receipts:** Settings now separates a local Android notification test from a remote push test for this device, shows aggregate server receipt results, and can refresh diagnostics. A server-registered token is no longer presented as proof of push delivery.
+- **Expo receipt checks:** the companion plugin checks accepted Expo tickets asynchronously and records aggregate FCM handoff results and safe error codes. Device-invalid receipts are removed; credential errors remain visible for server-side repair.
+- Requires Mediamack companion plugin `1.7.2` for device-targeted tests and receipt diagnostics. Push still needs valid Firebase Cloud Messaging credentials configured for the Expo/EAS project.
 
 ## v1.6.0 changelog
 

@@ -43,6 +43,20 @@ export interface RemoteCategory {
   count?: number;
 }
 
+export interface PushDiagnosticsSummary {
+  receipts?: {
+    batchesAttempted?: number;
+    handedOff?: number;
+    rejected?: number;
+    pending?: number;
+    invalidTokensRemoved?: number;
+  };
+  lastReceipt?: {
+    status?: number;
+    code?: string;
+  };
+}
+
 export interface RemoteAppConfig {
   features?: {
     otp?: boolean;
@@ -81,6 +95,9 @@ export interface RemoteAppConfig {
   schemaCategories?: RemoteCategory[];
   /** First eight schema categories, matching the website homepage cards. */
   schemaCards?: RemoteCategory[];
+  diagnostics?: {
+    summary?: PushDiagnosticsSummary;
+  };
   [key: string]: unknown;
 }
 
