@@ -77,6 +77,16 @@ export default function ReportErrorScreen() {
     }
   };
 
+  const openChat = async () => {
+    const opened = await openTawkToChat();
+    if (!opened) {
+      Alert.alert(
+        'Live chat unavailable',
+        'Live chat is not configured in this build yet. Send the error report instead and the team will follow up by email.',
+      );
+    }
+  };
+
   if (!user) {
     return (
       <SafeAreaView style={styles.safe} edges={['top']}>
@@ -145,7 +155,7 @@ export default function ReportErrorScreen() {
         <Button title={sending ? 'Sending report…' : 'Send error report'} loading={sending} onPress={() => void send()} />
 
         <View style={styles.gap} />
-        <Button title="Open live chat" variant="secondary" onPress={() => void openTawkToChat()} />
+        <Button title="Open live chat" variant="secondary" onPress={() => void openChat()} />
       </ScrollView>
     </SafeAreaView>
   );

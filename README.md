@@ -163,7 +163,7 @@ Email OTP delegates to the existing Reviews Pro email login when `GWR_Email_Logi
 
 ### 2. Private bridge plugin (required for messages and native topics)
 
-1. Download the latest private bridge ZIP (`0.5.0` for cross-site member search; `0.4.1` still supports existing messages) from `Ozconsultz/gistwheel-mobile-bridge` releases and upload it via **Plugins → Add New → Upload Plugin** on **gistwheel.com**.
+1. Download the latest private bridge ZIP (`0.7.0` for support error reports and cross-site member search; `0.4.1` still supports existing messages) from `Ozconsultz/gistwheel-mobile-bridge` releases and upload it via **Plugins → Add New → Upload Plugin** on **gistwheel.com**.
 2. Add `define('BRIDGE_SECRET', '...');` to that site's `wp-config.php` with the same long random constant used on Mediamack. Bridge readiness is based on this constant alone; no database fallback is used for push.
 3. In **Settings → Gistwheel Bridge**, set the Mediamack site URL used for signed push relay (default `https://mediamack.gistwheel.com`).
 4. Confirm `https://gistwheel.com/wp-json/gistwheel-bridge/v1/config` reports `auth.secretConfigured: true`, `features.push: true` and, when installed, `features.memberSearch: true`.
@@ -192,7 +192,7 @@ After a user signs in, the app calls `/mediamack/v1/auth/bridge-token`. The comp
 
 Companion `POST /mediamack/v1/push/relay` is a signed server-to-server endpoint used by the Gistwheel bridge; the app never calls it and no push tokens or secrets cross sites.
 
-Bridge routes on `https://gistwheel.com/wp-json`: `GET /gistwheel-bridge/v1/messages/threads`, `GET /gistwheel-bridge/v1/messages/threads/{id}`, `POST /gistwheel-bridge/v1/messages/send`, `POST /gistwheel-bridge/v1/topics/resolve`, `GET /gistwheel-bridge/v1/topics/{id}/replies`, plus the existing spaces, topics, reply and vote routes. Threads and messages include non-sensitive `upstreamStatus`/`mappedUserId` diagnostics.
+Bridge routes on `https://gistwheel.com/wp-json`: `GET /gistwheel-bridge/v1/messages/threads`, `GET /gistwheel-bridge/v1/messages/threads/{id}`, `POST /gistwheel-bridge/v1/messages/send`, `POST /gistwheel-bridge/v1/topics/resolve`, `GET /gistwheel-bridge/v1/topics/{id}/replies`, plus the existing spaces, topics, reply and vote routes. Bridge `0.7.0` adds authenticated `POST /gistwheel-bridge/v1/support/error-reports`, which validates the report and mails `admin@gistwheel.com`. Threads and messages include non-sensitive `upstreamStatus`/`mappedUserId` diagnostics.
 
 ### Optional bridge contracts for v1.5.0
 
@@ -219,6 +219,12 @@ The better model is a **bridge-owned opaque identity map**:
 5. Users can unlink later; blocked/muted members are filtered by the bridge.
 
 That allows a Mediamack member and a Gistwheel member to discover and message each other even when their accounts were created separately. A shared SSO/OIDC provider can be added later, but it is not required for this release.
+
+### Support and live chat
+
+Settings includes a **Support** card with live chat, error reporting and a link to the community site. Error reports are submitted through the authenticated bridge route and mailed to `admin@gistwheel.com`; only the category, free-text message, optional reproduction steps and app/platform metadata are sent.
+
+Live chat opens the Tawk.to room from `extra.tawkToChatId` in `app.json` (or the `TAWK_TO_CHAT_ID` environment variable at build time). Set it to the Tawk.to room ID from the property's **Direct chat link** (`https://tawk.to/<chatId>`); when it is empty, the app explains that live chat is not configured instead of opening a dead link.
 
 ### Push payload contract
 

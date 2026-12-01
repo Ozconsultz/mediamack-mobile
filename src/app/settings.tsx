@@ -123,6 +123,16 @@ export default function SettingsScreen() {
     }
   };
 
+  const openChat = async () => {
+    const opened = await openTawkToChat();
+    if (!opened) {
+      Alert.alert(
+        'Live chat unavailable',
+        'Live chat is not configured in this build yet. You can send an error report or email admin@gistwheel.com.',
+      );
+    }
+  };
+
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content}>
@@ -231,7 +241,7 @@ export default function SettingsScreen() {
             Error reports are delivered to admin@gistwheel.com.
           </Text>
           <View style={styles.actions}>
-            <Button title="Live chat" variant="primary" onPress={() => void openTawkToChat()} />
+            <Button title="Live chat" variant="primary" onPress={() => void openChat()} />
             <Button title="Report an error" variant="secondary" onPress={() => router.push('/report-error')} />
             <Button title="Visit community" variant="ghost" onPress={() => void openExternalUrl(GISTWHEEL_SITE_URL)} />
           </View>

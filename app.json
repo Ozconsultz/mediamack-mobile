@@ -67,6 +67,7 @@
       "router": {},
       "apiBaseUrl": "https://mediamack.gistwheel.com",
       "githubRepo": "Ozconsultz/mediamack-mobile",
+      "tawkToChatId": "",
       "eas": {
         "projectId": "24274216-8260-45fd-9c8c-6ff97891f2a9"
       }
