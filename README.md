@@ -2,9 +2,13 @@
 
 ![Mediamack banner](assets/banner.png)
 
-A WebView-free native Expo/React Native client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). Version **1.5.5** sources the home screen's Recent Community Activity from Mediamack's own request/review/member activity (companion `1.7.0`), removes blog articles from the top of the Gistwheel tab, and makes push delivery recover from dead device tokens. It keeps the Settings **Support** card with live chat and privacy-safe error reports mailed to `admin@gistwheel.com`, and the bridge `0.7.0` support endpoint. AI remains opt-in, never applies to private messages, and users can bring their own OpenRouter, Gemini or Hugging Face key stored in Android Keystore. Google/LinkedIn sign-in continues to reuse the website's already-registered OAuth callback, and bridge SSO tokens remain signed and stored separately.
+A WebView-free native Expo/React Native client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). Version **1.5.6** sources the home screen's Recent Community Activity from Mediamack's own request/review/member activity (companion `1.7.0`), removes blog articles from the top of the Gistwheel tab, makes push delivery recover from dead device tokens, and wires the Tawk.to live chat widget. It keeps the Settings **Support** card with live chat and privacy-safe error reports mailed to `admin@gistwheel.com`, and the bridge `0.7.0` support endpoint. AI remains opt-in, never applies to private messages, and users can bring their own OpenRouter, Gemini or Hugging Face key stored in Android Keystore. Google/LinkedIn sign-in continues to reuse the website's already-registered OAuth callback, and bridge SSO tokens remain signed and stored separately.
 
 The app is built for **direct APK distribution** from the website and third-party stores. Releases are published on GitHub and the app checks the GitHub Releases API for updates at launch.
+
+## v1.5.6 changelog
+
+- **Tawk.to live chat integrated:** `extra.tawkToChatId` now points at the Tawk.to widget room from your embed snippet (`6b0dc4d77a11e467e28edc53/1k8mshqp3`). The helper accepts bare Tawk.to room ids and embed-style `<accountKey>/<widgetId>` identifiers, and opens the Tawk.to widget host in the platform browser.
 
 ## v1.5.5 changelog
 
@@ -240,7 +244,7 @@ That allows a Mediamack member and a Gistwheel member to discover and message ea
 
 Settings includes a **Support** card with live chat, error reporting and a link to the community site. Error reports are submitted through the authenticated bridge route and mailed to `admin@gistwheel.com`; only the category, free-text message, optional reproduction steps and app/platform metadata are sent.
 
-Live chat opens the Tawk.to room from `extra.tawkToChatId` in `app.json` (or the `TAWK_TO_CHAT_ID` environment variable at build time). Set it to the Tawk.to room ID from the property's **Direct chat link** (`https://tawk.to/<chatId>`); when it is empty, the app explains that live chat is not configured instead of opening a dead link.
+Live chat opens the Tawk.to room from `extra.tawkToChatId` in `app.json` (or the `TAWK_TO_CHAT_ID` environment variable at build time). The configured value is `6b0dc4d77a11e467e28edc53/1k8mshqp3`, the `<accountKey>/<widgetId>` identifier from your live chat embed snippet, so the app opens the Tawk.to widget host (`https://embed.tawk.to/<accountKey>/<widgetId>`) in the platform browser. For a bare room id (for example `https://tawk.to/<chatId>` copied from a **Direct chat link**), the app opens `https://tawk.to/<chatId>`. When it is empty, the app explains that live chat is not configured instead of opening a dead link.
 
 ### Push payload contract
 

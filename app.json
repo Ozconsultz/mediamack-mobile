@@ -2,7 +2,7 @@
   "expo": {
     "name": "Mediamack",
     "slug": "mediamack-mobile",
-    "version": "1.5.5",
+    "version": "1.5.6",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -40,7 +40,7 @@
     ],
     "android": {
       "package": "com.gistwheel.mediamack",
-      "versionCode": 23,
+      "versionCode": 24,
       "googleServicesFile": "./google-services.json",
       "permissions": [
         "CAMERA",
@@ -67,7 +67,7 @@
       "router": {},
       "apiBaseUrl": "https://mediamack.gistwheel.com",
       "githubRepo": "Ozconsultz/mediamack-mobile",
-      "tawkToChatId": "",
+      "tawkToChatId": "6b0dc4d77a11e467e28edc53/1k8mshqp3",
       "eas": {
         "projectId": "24274216-8260-45fd-9c8c-6ff97891f2a9"
       }
