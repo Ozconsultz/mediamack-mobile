@@ -44,6 +44,7 @@ export interface RemoteCategory {
 }
 
 export interface PushDiagnosticsSummary {
+  pluginVersion?: string;
   expo?: {
     batchesAttempted?: number;
     batchesAccepted?: number;
@@ -65,6 +66,10 @@ export interface PushDiagnosticsSummary {
   lastReceipt?: {
     status?: number;
     code?: string;
+  };
+  receiptChecks?: {
+    wpCronDisabled?: boolean;
+    nextScheduledAt?: string;
   };
 }
 
@@ -128,6 +133,7 @@ export interface BridgeAppConfig {
     diagnostics?: {
       summary?: {
         push?: {
+          messageRecipientsEmpty?: number;
           relayAttempts?: number;
           relayAccepted?: number;
           relayRejected?: number;

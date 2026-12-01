@@ -2,7 +2,14 @@
 
 ![Mediamack banner](assets/banner.png)
 
-A native Expo/React Native client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). Version **1.8.0** connects the notification bell to BuddyNext, Jetonomy and MVS activity notifications; restores tapped remote notifications to the inbox; and shows server-side Expo and activity-relay diagnostics. Messaging refreshes in the foreground for a more live chat flow. Tawk live chat now opens in a scoped in-app WebView, with an external-browser fallback. Push still depends on valid Expo/EAS credentials and server-side WordPress Cron for receipt checks. AI remains opt-in, never applies to private messages, and users can bring their own OpenRouter, Gemini or Hugging Face key stored in Android Keystore. Google/LinkedIn sign-in continues to reuse the website's already-registered OAuth callback, and bridge SSO tokens remain signed and stored separately.
+A native Expo/React Native client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). Version **1.8.1** fixes message-push relay handling in the companion bridge and routes supported notification links to native screens. It retains the activity inbox, remote push diagnostics, foreground messaging refresh and scoped in-app Tawk chat introduced in 1.8.0. Push still depends on valid Expo/Firebase credentials and server-side receipt processing. AI remains opt-in, never applies to private messages, and users can bring their own OpenRouter, Gemini or Hugging Face key stored in Android Keystore. Google/LinkedIn sign-in continues to reuse the website's already-registered OAuth callback, and bridge SSO tokens remain signed and stored separately.
+
+## v1.8.1 changelog
+
+- **Message push relay:** the Gistwheel bridge no longer checks REST route availability from inside the MVS message-sent event. That runtime check could suppress pushes outside a REST dispatch even though the MVS event confirmed a message was sent. Empty recipient lists are counted for diagnosis.
+- **In-app notification links:** supported message, community topic, review and article links now resolve to native app screens, including trusted Mediamack/Gistwheel absolute URLs. Unsupported links retain the safe external-browser fallback.
+- **Clearer push status:** a successful Expo request is labelled as accepted but unverified, not delivered. Activity relay diagnostics include mapped and unmapped message recipient totals.
+- Requires Gistwheel Bridge `0.7.3` for the message-hook fix and Mediamack companion plugin `1.7.4` for receipt-scheduler diagnostics.
 
 The app is built for **direct APK distribution** from the website and third-party stores. Releases are published on GitHub and the app checks the GitHub Releases API for updates at launch.
 

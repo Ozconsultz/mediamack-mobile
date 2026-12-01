@@ -2,7 +2,8 @@ import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import { Linking, Platform } from 'react-native';
-import { EAS_PROJECT_ID } from '@/config';
+import { EAS_PROJECT_ID, SITE_URL } from '@/config';
+import { GISTWHEEL_SITE_URL } from '@/lib/gistwheelFeed';
 import { ApiError, requestData } from './http';
 import { mmkv } from './mmkv';
 import { STORAGE_KEYS, StoredNotification, storeNotification } from './storage';
@@ -407,21 +408,60 @@ export function internalNotificationRoute(raw?: string | null): string | undefin
   const value = firstString(raw);
   if (!value) return undefined;
 
-  if (value.startsWith('/')) {
-    return value.startsWith('//') ? undefined : value;
-  }
-
+  let path: string;
   if (value.startsWith('mediamack://')) {
-    const rest = value.slice('mediamack://'.length);
-    if (/^messages?\/\d+/.test(rest)) return `/${rest.replace(/^message\//, 'messages/')}`;
-    if (rest.startsWith('/') && !rest.startsWith('//')) return rest;
+    path = `/${value.slice('mediamack://'.length)}`;
+  } else if (value.startsWith('mediamack:/')) {
+    path = `/${value.slice('mediamack:/'.length).replace(/^\/+/, '')}`;
+  } else if (value.startsWith('/')) {
+    if (value.startsWith('//')) return undefined;
+    path = value;
+  } else {
+    let url: URL;
+    try {
+      url = new URL(value);
+    } catch {
+      return undefined;
+    }
+    const allowedHosts = [SITE_URL, GISTWHEEL_SITE_URL].flatMap((siteUrl) => {
+      try {
+        return [new URL(siteUrl).hostname];
+      } catch {
+        return [];
+      }
+    });
+    if (
+      url.protocol !== 'https:' ||
+      !allowedHosts.includes(url.hostname)
+    ) {
+      return undefined;
+    }
+    path = url.pathname;
   }
 
-  if (value.startsWith('mediamack:/')) {
-    const rest = value.slice('mediamack:/'.length);
-    if (/^\/?messages?\/\d+/.test(rest)) return `/${rest.replace(/^\//, '').replace(/^message\//, 'messages/')}`;
+  const normalizedPath = path.split(/[?#]/, 1)[0].replace(/\/+$/, '') || '/';
+  if (/^\/messages?\/\d+$/.test(normalizedPath)) {
+    return normalizedPath.replace(/^\/message\//, '/messages/');
   }
-
+  const topicMatch = normalizedPath.match(/^\/community\/(\d+)$/);
+  if (topicMatch) return `/community/topic/${topicMatch[1]}`;
+  if (/^\/community\/topic\/\d+$/.test(normalizedPath)) return normalizedPath;
+  if (/^\/gistwheel\/article\/\d+$/.test(normalizedPath)) return normalizedPath;
+  if (/^\/review\/\d+$/.test(normalizedPath)) return normalizedPath;
+  if (/^\/post\/[A-Za-z0-9_-]+$/.test(normalizedPath)) return normalizedPath;
+  if (
+    [
+      '/community/new',
+      '/community/spaces',
+      '/messages',
+      '/messages/new',
+      '/notifications',
+      '/requests',
+      '/settings',
+    ].includes(normalizedPath)
+  ) {
+    return normalizedPath;
+  }
   return undefined;
 }
 

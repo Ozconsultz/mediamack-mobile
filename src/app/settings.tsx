@@ -85,6 +85,7 @@ export default function SettingsScreen() {
   const lastExpo = receiptDiagnostics?.lastExpo;
   const receiptTotals = receiptDiagnostics?.receipts;
   const lastReceipt = receiptDiagnostics?.lastReceipt;
+  const receiptChecks = receiptDiagnostics?.receiptChecks;
   const relayDiagnostics = capabilities.bridge?.push?.diagnostics?.summary;
   const relayTotals = relayDiagnostics?.push;
   const lastRelay = relayDiagnostics?.lastRelay;
@@ -249,7 +250,7 @@ export default function SettingsScreen() {
           {pushTestMessage ? (
             <StatusBanner
               tone={pushTestFailed ? 'bad' : 'busy'}
-              title={pushTestFailed ? 'Remote test failed' : 'Remote test queued'}
+              title={pushTestFailed ? 'Remote test failed' : 'Expo accepted; delivery unverified'}
               detail={pushTestMessage}
             />
           ) : null}
@@ -268,14 +269,14 @@ export default function SettingsScreen() {
             <StatusBanner
               tone={lastExpo?.code ? 'bad' : 'busy'}
               title="Expo push totals"
-              detail={`${expoTotals.messagesAccepted ?? 0} messages accepted · ${expoTotals.messagesRejected ?? 0} rejected. Latest result: ${lastExpo?.status ?? 'unknown'}${lastExpo?.code ? ` (${lastExpo.code})` : ''}. These are site-wide totals, not only this device.`}
+              detail={`${expoTotals.messagesAccepted ?? 0} messages accepted · ${expoTotals.messagesRejected ?? 0} rejected. Latest result: ${lastExpo?.status ?? 'unknown'}${lastExpo?.code ? ` (${lastExpo.code})` : ''}. Companion ${receiptDiagnostics?.pluginVersion || 'version unknown'}; ${receiptChecks?.wpCronDisabled ? 'built-in WP-Cron is disabled' : 'built-in WP-Cron enabled'}; next receipt check ${receiptChecks?.nextScheduledAt || 'not scheduled'}. These are site-wide totals, not only this device.`}
             />
           ) : null}
           {relayTotals ? (
             <StatusBanner
               tone={(relayTotals.relayRejected ?? 0) > (relayTotals.relayAccepted ?? 0) ? 'bad' : 'busy'}
               title="Community activity push relay"
-              detail={`${relayTotals.relayAttempts ?? 0} attempts · ${relayTotals.relayAccepted ?? 0} accepted · ${relayTotals.relayRejected ?? 0} rejected. Latest result: ${lastRelay?.status ?? 'unknown'}${lastRelay?.code ? ` (${lastRelay.code})` : ''}.`}
+              detail={`${relayTotals.relayAttempts ?? 0} attempts · ${relayTotals.relayAccepted ?? 0} accepted · ${relayTotals.relayRejected ?? 0} rejected. Message recipients: ${relayTotals.recipientsSeen ?? 0} seen, ${relayTotals.recipientsMapped ?? 0} mapped, ${relayTotals.recipientsUnmapped ?? 0} unmapped; ${relayTotals.messageRecipientsEmpty ?? 0} message events had no recipients. Latest result: ${lastRelay?.status ?? 'unknown'}${lastRelay?.code ? ` (${lastRelay.code})` : ''}.`}
             />
           ) : null}
           <View style={styles.actions}>
