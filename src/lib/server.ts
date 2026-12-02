@@ -51,6 +51,10 @@ export interface PushDiagnosticsSummary {
     batchesRejected?: number;
     messagesAccepted?: number;
     messagesRejected?: number;
+    ticketsWithReceiptId?: number;
+    ticketsMissingReceiptId?: number;
+    receiptSchedulesAttempted?: number;
+    receiptSchedulesFailed?: number;
   };
   lastExpo?: {
     status?: number;
@@ -133,6 +137,7 @@ export interface BridgeAppConfig {
     diagnostics?: {
       summary?: {
         push?: {
+          messageContextMissing?: number;
           messageRecipientsEmpty?: number;
           relayAttempts?: number;
           relayAccepted?: number;

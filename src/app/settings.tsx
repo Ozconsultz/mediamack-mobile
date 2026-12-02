@@ -269,14 +269,14 @@ export default function SettingsScreen() {
             <StatusBanner
               tone={lastExpo?.code ? 'bad' : 'busy'}
               title="Expo push totals"
-              detail={`${expoTotals.messagesAccepted ?? 0} messages accepted · ${expoTotals.messagesRejected ?? 0} rejected. Latest result: ${lastExpo?.status ?? 'unknown'}${lastExpo?.code ? ` (${lastExpo.code})` : ''}. Companion ${receiptDiagnostics?.pluginVersion || 'version unknown'}; ${receiptChecks?.wpCronDisabled ? 'built-in WP-Cron is disabled' : 'built-in WP-Cron enabled'}; next receipt check ${receiptChecks?.nextScheduledAt || 'not scheduled'}. These are site-wide totals, not only this device.`}
+              detail={`${expoTotals.messagesAccepted ?? 0} messages accepted · ${expoTotals.messagesRejected ?? 0} rejected. Receipt tickets: ${expoTotals.ticketsWithReceiptId ?? 0} with IDs, ${expoTotals.ticketsMissingReceiptId ?? 0} missing IDs; ${expoTotals.receiptSchedulesAttempted ?? 0} schedules attempted, ${expoTotals.receiptSchedulesFailed ?? 0} failed. Latest result: ${lastExpo?.status ?? 'unknown'}${lastExpo?.code ? ` (${lastExpo.code})` : ''}. Companion ${receiptDiagnostics?.pluginVersion || 'version unknown'}; ${receiptChecks?.wpCronDisabled ? 'built-in WP-Cron is disabled; external cron required' : 'built-in WP-Cron enabled'}; next receipt check ${receiptChecks?.nextScheduledAt || 'not scheduled'}. These are site-wide totals, not only this device.`}
             />
           ) : null}
           {relayTotals ? (
             <StatusBanner
               tone={(relayTotals.relayRejected ?? 0) > (relayTotals.relayAccepted ?? 0) ? 'bad' : 'busy'}
               title="Community activity push relay"
-              detail={`${relayTotals.relayAttempts ?? 0} attempts · ${relayTotals.relayAccepted ?? 0} accepted · ${relayTotals.relayRejected ?? 0} rejected. Message recipients: ${relayTotals.recipientsSeen ?? 0} seen, ${relayTotals.recipientsMapped ?? 0} mapped, ${relayTotals.recipientsUnmapped ?? 0} unmapped; ${relayTotals.messageRecipientsEmpty ?? 0} message events had no recipients. Latest result: ${lastRelay?.status ?? 'unknown'}${lastRelay?.code ? ` (${lastRelay.code})` : ''}.`}
+              detail={`${relayTotals.relayAttempts ?? 0} attempts · ${relayTotals.relayAccepted ?? 0} accepted · ${relayTotals.relayRejected ?? 0} rejected. Bridge ${capabilities.bridge?.version || 'version unknown'}; message events with missing IDs ${relayTotals.messageContextMissing ?? 0}, no recipients ${relayTotals.messageRecipientsEmpty ?? 0}; recipients ${relayTotals.recipientsSeen ?? 0} seen, ${relayTotals.recipientsMapped ?? 0} mapped, ${relayTotals.recipientsUnmapped ?? 0} unmapped. Latest result: ${lastRelay?.status ?? 'unknown'}${lastRelay?.code ? ` (${lastRelay.code})` : ''}.`}
             />
           ) : null}
           <View style={styles.actions}>

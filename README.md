@@ -2,7 +2,14 @@
 
 ![Mediamack banner](assets/banner.png)
 
-A native Expo/React Native client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). Version **1.8.1** fixes message-push relay handling in the companion bridge and routes supported notification links to native screens. It retains the activity inbox, remote push diagnostics, foreground messaging refresh and scoped in-app Tawk chat introduced in 1.8.0. Push still depends on valid Expo/Firebase credentials and server-side receipt processing. AI remains opt-in, never applies to private messages, and users can bring their own OpenRouter, Gemini or Hugging Face key stored in Android Keystore. Google/LinkedIn sign-in continues to reuse the website's already-registered OAuth callback, and bridge SSO tokens remain signed and stored separately.
+A native Expo/React Native client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). Version **1.8.2** improves push delivery diagnostics and tolerates missing message context IDs in bridge events. It retains native notification destinations, the activity inbox, foreground messaging refresh and scoped in-app Tawk chat. Push still depends on valid Expo/Firebase credentials and a working server-side receipt runner. AI remains opt-in, never applies to private messages, and users can bring their own OpenRouter, Gemini or Hugging Face key stored in Android Keystore. Google/LinkedIn sign-in continues to reuse the website's already-registered OAuth callback, and bridge SSO tokens remain signed and stored separately.
+
+## v1.8.2 changelog
+
+- **Message relay fallback:** bridge message events with valid recipients are no longer discarded solely because a message or conversation ID is missing. Notifications route to the inbox when no conversation ID is available.
+- **Actionable relay errors:** the companion reports the safe Expo rejection code through the signed bridge response, distinguishing missing account tokens from Expo ticket errors.
+- **Receipt scheduling diagnostics:** counts tickets with receipt IDs, missing receipt IDs, and scheduling failures. When built-in WP-Cron is disabled, configure a system cron to call `wp-cron.php`; Expo acceptance alone does not confirm delivery.
+- Requires Gistwheel Bridge `0.7.4` and Mediamack companion plugin `1.7.5`.
 
 ## v1.8.1 changelog
 
