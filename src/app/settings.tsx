@@ -86,6 +86,7 @@ export default function SettingsScreen() {
   const receiptTotals = receiptDiagnostics?.receipts;
   const lastReceipt = receiptDiagnostics?.lastReceipt;
   const receiptChecks = receiptDiagnostics?.receiptChecks;
+  const reviewEvents = receiptDiagnostics?.events;
   const relayDiagnostics = capabilities.bridge?.push?.diagnostics?.summary;
   const relayTotals = relayDiagnostics?.push;
   const lastRelay = relayDiagnostics?.lastRelay;
@@ -270,6 +271,13 @@ export default function SettingsScreen() {
               tone={lastExpo?.code ? 'bad' : 'busy'}
               title="Expo push totals"
               detail={`${expoTotals.messagesAccepted ?? 0} messages accepted · ${expoTotals.messagesRejected ?? 0} rejected. Receipt tickets: ${expoTotals.ticketsWithReceiptId ?? 0} with IDs, ${expoTotals.ticketsMissingReceiptId ?? 0} missing IDs; ${expoTotals.receiptSchedulesAttempted ?? 0} schedules attempted, ${expoTotals.receiptSchedulesFailed ?? 0} failed. Latest result: ${lastExpo?.status ?? 'unknown'}${lastExpo?.code ? ` (${lastExpo.code})` : ''}. Companion ${receiptDiagnostics?.pluginVersion || 'version unknown'}; ${receiptChecks?.wpCronDisabled ? 'built-in WP-Cron is disabled; external cron required' : 'built-in WP-Cron enabled'}; next receipt check ${receiptChecks?.nextScheduledAt || 'not scheduled'}. These are site-wide totals, not only this device.`}
+            />
+          ) : null}
+          {reviewEvents ? (
+            <StatusBanner
+              tone="busy"
+              title="Website review activity"
+              detail={`Reviews submitted ${reviewEvents.gwr_review_created ?? 0}, decisions ${reviewEvents.gwr_review_status_changed ?? 0}, helpful votes ${reviewEvents.gwr_review_voted ?? 0}; requests submitted ${reviewEvents.gwr_review_request_created ?? 0}, decisions ${reviewEvents.gwr_review_request_status_changed ?? 0}, upvotes ${reviewEvents.gwr_request_upvoted ?? 0}, fulfilled ${reviewEvents.gwr_request_fulfillment_changed ?? 0}; discussions ${reviewEvents.gwr_comment_created ?? 0}, replies ${reviewEvents.gwr_comment_replied ?? 0}, mentions ${reviewEvents.gwr_comment_mentioned ?? 0}, member follows ${reviewEvents.mediamack_member_followed ?? 0}. Site-wide event totals; Expo acceptance and receipt handoff are shown above.`}
             />
           ) : null}
           {relayTotals ? (

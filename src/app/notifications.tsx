@@ -16,6 +16,10 @@ import {
 } from '@/lib/bridge';
 import { formatDate } from '@/lib/html';
 import { internalNotificationRoute } from '@/lib/notifications';
+import {
+  getMediamackNotifications,
+  markMediamackNotificationsRead,
+} from '@/lib/reviewNotifications';
 import { getNotifications, markNotificationsRead, type StoredNotification } from '@/lib/storage';
 import { spacing, useAppTheme } from '@/theme';
 
@@ -25,7 +29,9 @@ export default function NotificationsScreen() {
   const { user } = useAuth();
   const [items, setItems] = useState<StoredNotification[]>([]);
   const [serverItems, setServerItems] = useState<StoredNotification[]>([]);
+  const [mediamackItems, setMediamackItems] = useState<StoredNotification[]>([]);
   const [serverError, setServerError] = useState<string>();
+  const [mediamackError, setMediamackError] = useState<string>();
   const styles = makeStyles(theme);
 
   const open = (url?: string) => {
@@ -52,11 +58,40 @@ export default function NotificationsScreen() {
 
       if (!user) {
         setServerItems([]);
+        setMediamackItems([]);
         setServerError(undefined);
+        setMediamackError(undefined);
         return () => {
           active = false;
         };
       }
+
+      void getMediamackNotifications()
+        .then(async (page) => {
+          if (!active) return;
+          setMediamackItems(page.items.map(toStoredMediamackNotification));
+          const unreadIds = page.items.filter((item) => item.isUnread).map((item) => item.id);
+          if (unreadIds.length === 0) {
+            setMediamackError(undefined);
+            return;
+          }
+          try {
+            await markMediamackNotificationsRead(unreadIds);
+            if (active) {
+              setMediamackItems((current) => current.map((item) => ({ ...item, read: true })));
+              setMediamackError(undefined);
+            }
+          } catch {
+            if (active) {
+              setMediamackError('Mediamack notifications loaded, but some could not be marked read.');
+            }
+          }
+        })
+        .catch(() => {
+          if (active) {
+            setMediamackError('Mediamack review notifications could not be reached. Update the companion plugin and retry.');
+          }
+        });
 
       void getBridgeNotifications({ limit: 100 })
         .then(async (page) => {
@@ -82,7 +117,7 @@ export default function NotificationsScreen() {
     }, [user?.id]),
   );
 
-  const mergedItems = mergeInbox(serverItems, items);
+  const mergedItems = mergeInbox([...mediamackItems, ...serverItems], items);
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -112,7 +147,11 @@ export default function NotificationsScreen() {
             message="Activity and push notifications you receive will appear here."
           />
         }
-        ListFooterComponent={serverError ? <Text style={styles.error}>{serverError}</Text> : null}
+        ListFooterComponent={
+          serverError || mediamackError ? (
+            <Text style={styles.error}>{[mediamackError, serverError].filter(Boolean).join(' ')}</Text>
+          ) : null
+        }
       />
     </SafeAreaView>
   );
@@ -128,6 +167,24 @@ function toStoredNotification(item: BridgeNotification): StoredNotification {
     body: item.message,
     url: item.url,
     receivedAt: item.createdAt || new Date(0).toISOString(),
+    read: !item.isUnread,
+  };
+}
+
+function toStoredMediamackNotification(item: {
+  id: string;
+  title: string;
+  message: string;
+  url?: string;
+  createdAt: string;
+  isUnread: boolean;
+}): StoredNotification {
+  return {
+    id: item.id,
+    title: item.title || 'Mediamack activity',
+    body: item.message,
+    url: item.url,
+    receivedAt: item.createdAt,
     read: !item.isUnread,
   };
 }

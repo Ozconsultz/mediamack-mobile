@@ -5,6 +5,7 @@ import { Image } from 'expo-image';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
+import { useAuth } from '@/context/AuthContext';
 import { AppHeader } from '@/components/AppHeader';
 import { Avatar } from '@/components/Avatar';
 import { Button, EmptyState, ErrorState, LoadingState } from '@/components/ui';
@@ -25,6 +26,7 @@ export default function GistwheelScreen() {
   const theme = useAppTheme();
   const styles = makeStyles(theme);
   const router = useRouter();
+  const { user } = useAuth();
 
   const feed = useInfiniteQuery({
     queryKey: [QUERY_KEYS.gistwheelFeed],
@@ -92,6 +94,27 @@ export default function GistwheelScreen() {
                 />
               </View>
             </View>
+
+            <Pressable
+              onPress={() =>
+                router.push(user ? '/messages/new' : '/login?next=/messages%2Fnew')
+              }
+              accessibilityRole="button"
+              accessibilityLabel="Chat with a community member. Find someone and start a private conversation."
+              style={({ pressed }) => [styles.memberChatCard, pressed ? { opacity: 0.88 } : null]}
+              android_ripple={{ color: 'rgba(23,107,199,0.08)' }}
+            >
+              <View style={styles.memberChatIcon}>
+                <Ionicons name="chatbubbles-outline" size={21} color="#FFFFFF" />
+              </View>
+              <View style={styles.memberChatCopy}>
+                <Text style={styles.memberChatTitle}>Chat with a member</Text>
+                <Text style={styles.memberChatSubtitle}>
+                  Find someone and start a private conversation.
+                </Text>
+              </View>
+              <Ionicons name="arrow-forward" size={18} color={theme.community} />
+            </Pressable>
 
             <View style={styles.sectionHeader}>
               <View>
@@ -368,6 +391,30 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
     },
     actionRow: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.lg },
     actionButton: { flex: 1 },
+    memberChatCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+      backgroundColor: theme.surface,
+      borderWidth: 1,
+      borderColor: theme.border,
+      borderRadius: radius.md,
+      padding: spacing.md,
+      marginTop: -spacing.md,
+      marginBottom: spacing.lg,
+      overflow: 'hidden',
+    },
+    memberChatIcon: {
+      width: 40,
+      height: 40,
+      borderRadius: 13,
+      backgroundColor: theme.community,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    memberChatCopy: { flex: 1 },
+    memberChatTitle: { color: theme.text, fontSize: 13, fontWeight: '800' },
+    memberChatSubtitle: { color: theme.textMuted, fontSize: 11, lineHeight: 16, marginTop: 3 },
     sectionHeader: {
       flexDirection: 'row',
       alignItems: 'center',

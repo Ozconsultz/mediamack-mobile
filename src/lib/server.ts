@@ -45,6 +45,7 @@ export interface RemoteCategory {
 
 export interface PushDiagnosticsSummary {
   pluginVersion?: string;
+  events?: Record<string, number>;
   expo?: {
     batchesAttempted?: number;
     batchesAccepted?: number;

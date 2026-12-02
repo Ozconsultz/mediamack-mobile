@@ -16,6 +16,7 @@ import { useAuth } from '@/context/AuthContext';
 import { openExternalUrl, safeWebUrl } from '@/lib/browser';
 import { getNotifications } from '@/lib/storage';
 import { getBridgeNotifications } from '@/lib/bridge';
+import { getMediamackNotifications } from '@/lib/reviewNotifications';
 import {
   getAppReviewFeed,
   getCommunityActivity,
@@ -100,6 +101,15 @@ export default function HomeScreen() {
     refetchIntervalInBackground: false,
   });
 
+  const mediamackNotifications = useQuery({
+    queryKey: ['mediamack-notifications', 'unread'],
+    queryFn: ({ signal }) => getMediamackNotifications(signal),
+    enabled: Boolean(user?.id),
+    staleTime: 30 * 1000,
+    refetchInterval: screenFocused && user?.id ? 60000 : false,
+    refetchIntervalInBackground: false,
+  });
+
   const localNotifications = useQuery({
     queryKey: ['local-notifications'],
     queryFn: getNotifications,
@@ -113,9 +123,12 @@ export default function HomeScreen() {
     useCallback(() => {
       setScreenFocused(true);
       void localNotifications.refetch();
-      if (user?.id) void bridgeNotifications.refetch();
+      if (user?.id) {
+        void bridgeNotifications.refetch();
+        void mediamackNotifications.refetch();
+      }
       return () => setScreenFocused(false);
-    }, [user?.id, bridgeNotifications.refetch, localNotifications.refetch]),
+    }, [user?.id, bridgeNotifications.refetch, mediamackNotifications.refetch, localNotifications.refetch]),
   );
 
   useFocusEffect(
@@ -156,7 +169,10 @@ export default function HomeScreen() {
     if (url) void openExternalUrl(url);
   };
 
-  const serverUnreadItems = bridgeNotifications.data?.items.filter((item) => item.isUnread) ?? [];
+  const serverUnreadItems = [
+    ...(bridgeNotifications.data?.items.filter((item) => item.isUnread) ?? []),
+    ...(mediamackNotifications.data?.items.filter((item) => item.isUnread) ?? []),
+  ];
   const localUnreadItems = (localNotifications.data ?? []).filter(
     (local) =>
       !local.read &&
@@ -236,29 +252,68 @@ export default function HomeScreen() {
                 </Text>
               </View>
               <View style={styles.heroArt}>
-                <Ionicons name="star" size={30} color={theme.accent} />
+                <Ionicons name="star" size={30} color="#FFFFFF" />
               </View>
+            </View>
+
+            <View style={styles.quickActions}>
+              <View style={styles.quickActionsHeader}>
+                <Text style={styles.quickActionsTitle}>Be part of the conversation</Text>
+                <Text style={styles.quickActionsSubtitle}>
+                  Share an experience, suggest what to review, or meet the community.
+                </Text>
+              </View>
+              <View style={styles.quickActionRow}>
+                <QuickActionCard
+                  icon="create-outline"
+                  title="Write a review"
+                  description="Share your experience."
+                  onPress={() =>
+                    router.push(user ? '/review/new' : '/login?next=/review/new')
+                  }
+                  styles={styles}
+                />
+                <QuickActionCard
+                  icon="bulb-outline"
+                  title="Request a review"
+                  description="Suggest what we cover."
+                  onPress={() =>
+                    router.push(user ? '/request-review' : '/login?next=/request-review')
+                  }
+                  styles={styles}
+                />
+              </View>
+              <QuickActionCard
+                icon="chatbubbles-outline"
+                title="Chat with members"
+                description="Find a member and start a private conversation."
+                onPress={() =>
+                  router.push(user ? '/messages/new' : '/login?next=/messages%2Fnew')
+                }
+                wide
+                styles={styles}
+              />
             </View>
 
             <AdSlot />
 
-            <Pressable
-              style={styles.sectionHeader}
-              onPress={() => router.navigate('/requests')}
-              accessibilityRole="button"
-              accessibilityLabel="See all review requests"
-            >
+            <View style={styles.sectionHeader}>
               <View style={styles.sectionHeaderCopy}>
-                <Text style={styles.sectionTitle}>Recent Community Activity</Text>
+                <Text style={styles.sectionTitle}>Community activity</Text>
                 <Text style={styles.sectionMeta}>Requests, reviews and new members</Text>
               </View>
-              {communityActivity.isSuccess && activityItems.length > 0 ? (
+              <Pressable
+                onPress={() => router.navigate('/requests')}
+                accessibilityRole="button"
+                accessibilityLabel="View review requests"
+                hitSlop={8}
+              >
                 <View style={styles.sectionHeaderAction}>
                   <Text style={styles.sectionHeaderLink}>View requests</Text>
                   <Ionicons name="arrow-forward" size={15} color={theme.primary} />
                 </View>
-              ) : null}
-            </Pressable>
+              </Pressable>
+            </View>
             {communityActivity.isPending ? <LoadingState label="Loading community activity…" /> : null}
             {communityActivity.isError ? (
               <ErrorState
@@ -452,6 +507,45 @@ function CommunityActivityCard({ item }: { item: CommunityActivityItem }) {
   );
 }
 
+function QuickActionCard({
+  icon,
+  title,
+  description,
+  onPress,
+  wide = false,
+  styles,
+}: {
+  icon: React.ComponentProps<typeof Ionicons>['name'];
+  title: string;
+  description: string;
+  onPress: () => void;
+  wide?: boolean;
+  styles: HomeStyles;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${title}. ${description}`}
+      style={({ pressed }) => [
+        styles.quickActionCard,
+        wide ? styles.quickActionWide : null,
+        pressed ? { opacity: 0.88, transform: [{ scale: 0.99 }] } : null,
+      ]}
+      android_ripple={{ color: 'rgba(23,107,199,0.08)' }}
+    >
+      <View style={[styles.quickActionIcon, wide ? styles.quickActionIconWide : null]}>
+        <Ionicons name={icon} size={21} color="#FFFFFF" />
+      </View>
+      <View style={styles.quickActionCopy}>
+        <Text style={styles.quickActionTitle}>{title}</Text>
+        <Text style={styles.quickActionDescription}>{description}</Text>
+      </View>
+      {wide ? <Ionicons name="arrow-forward" size={18} color="#E8543F" /> : null}
+    </Pressable>
+  );
+}
+
 function relativeTime(value?: string): string {
   if (!value) return 'recently';
   const source = value.includes('T') ? value : `${value.replace(' ', 'T')}Z`;
@@ -561,9 +655,9 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      backgroundColor: theme.surface,
+      backgroundColor: theme.primary,
       borderWidth: 1,
-      borderColor: theme.border,
+      borderColor: theme.primary,
       borderRadius: radius.lg,
       padding: spacing.lg,
       marginBottom: spacing.lg,
@@ -574,17 +668,54 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
       elevation: 2,
     },
     heroCopy: { flex: 1, paddingRight: spacing.md },
-    heroEyebrow: { color: theme.primary, fontSize: 10, fontWeight: '900', letterSpacing: 1.2 },
-    heroTitle: { color: theme.text, fontSize: 21, fontWeight: '800', lineHeight: 27, marginTop: spacing.xs },
-    heroSubtitle: { color: theme.textMuted, fontSize: 13, lineHeight: 19, marginTop: spacing.sm },
+    heroEyebrow: { color: '#FFE3DE', fontSize: 10, fontWeight: '900', letterSpacing: 1.2 },
+    heroTitle: { color: '#FFFFFF', fontSize: 21, fontWeight: '800', lineHeight: 27, marginTop: spacing.xs },
+    heroSubtitle: { color: '#FFF2EF', fontSize: 13, lineHeight: 19, marginTop: spacing.sm },
     heroArt: {
       width: 62,
       height: 62,
       borderRadius: 31,
-      backgroundColor: theme.surfaceAlt,
+      backgroundColor: 'rgba(255,255,255,0.16)',
       alignItems: 'center',
       justifyContent: 'center',
     },
+    quickActions: { marginBottom: spacing.lg },
+    quickActionsHeader: { marginBottom: spacing.sm },
+    quickActionsTitle: { color: theme.text, fontSize: 17, fontWeight: '800' },
+    quickActionsSubtitle: { color: theme.textMuted, fontSize: 12, lineHeight: 18, marginTop: 3 },
+    quickActionRow: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.sm },
+    quickActionCard: {
+      flex: 1,
+      minHeight: 138,
+      backgroundColor: theme.surface,
+      borderWidth: 1,
+      borderColor: theme.border,
+      borderRadius: radius.md,
+      padding: spacing.md,
+      justifyContent: 'space-between',
+      overflow: 'hidden',
+    },
+    quickActionWide: {
+      flex: 0,
+      alignSelf: 'stretch',
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'flex-start',
+      minHeight: 76,
+      gap: spacing.md,
+    },
+    quickActionIcon: {
+      width: 38,
+      height: 38,
+      borderRadius: 12,
+      backgroundColor: theme.primary,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    quickActionIconWide: { width: 42, height: 42, borderRadius: 14 },
+    quickActionCopy: { flex: 1 },
+    quickActionTitle: { color: theme.text, fontSize: 13, fontWeight: '800' },
+    quickActionDescription: { color: theme.textMuted, fontSize: 11, lineHeight: 16, marginTop: 3 },
     leadersWrap: { marginBottom: spacing.md },
     leaderSection: { marginTop: spacing.sm },
     leaderCard: {
