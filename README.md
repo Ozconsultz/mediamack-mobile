@@ -2,7 +2,12 @@
 
 ![Mediamack banner](assets/banner.png)
 
-A native Expo/React Native client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). Version **1.8.2** improves push delivery diagnostics and tolerates missing message context IDs in bridge events. It retains native notification destinations, the activity inbox, foreground messaging refresh and scoped in-app Tawk chat. Push still depends on valid Expo/Firebase credentials and a working server-side receipt runner. AI remains opt-in, never applies to private messages, and users can bring their own OpenRouter, Gemini or Hugging Face key stored in Android Keystore. Google/LinkedIn sign-in continues to reuse the website's already-registered OAuth callback, and bridge SSO tokens remain signed and stored separately.
+A native Expo/React Native client for [mediamack.gistwheel.com](https://mediamack.gistwheel.com). Version **1.8.4** adds an unread-message shortcut on Home and date/source grouping with unread filtering in the notifications inbox. It retains native notification destinations, foreground messaging refresh and scoped in-app Tawk chat. Push still depends on valid Expo/Firebase credentials and a working server-side receipt runner. AI remains opt-in, never applies to private messages, and users can bring their own OpenRouter, Gemini or Hugging Face key stored in Android Keystore. Google/LinkedIn sign-in continues to reuse the website's already-registered OAuth callback, and bridge SSO tokens remain signed and stored separately.
+
+## v1.8.4 changelog
+
+- **Home messages shortcut:** the top bar shows a chat icon with unread-message count, and a View all messages shortcut opens the in-app inbox.
+- **Notification organization:** filter all or unread notifications and group them by date or user-facing source. Notifications are marked read individually when opened.
 
 ## v1.8.2 changelog
 

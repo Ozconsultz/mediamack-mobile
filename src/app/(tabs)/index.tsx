@@ -15,7 +15,7 @@ import { useServer } from '@/context/ServerContext';
 import { useAuth } from '@/context/AuthContext';
 import { openExternalUrl, safeWebUrl } from '@/lib/browser';
 import { getNotifications } from '@/lib/storage';
-import { getBridgeNotifications } from '@/lib/bridge';
+import { getBridgeNotifications, getBridgeUnreadMessageCount } from '@/lib/bridge';
 import { getMediamackNotifications } from '@/lib/reviewNotifications';
 import {
   getAppReviewFeed,
@@ -110,6 +110,15 @@ export default function HomeScreen() {
     refetchIntervalInBackground: false,
   });
 
+  const unreadMessages = useQuery({
+    queryKey: ['bridge-unread-message-count', user?.id],
+    queryFn: ({ signal }) => getBridgeUnreadMessageCount(signal),
+    enabled: Boolean(user?.id),
+    staleTime: 15 * 1000,
+    refetchInterval: screenFocused && user?.id ? 60000 : false,
+    refetchIntervalInBackground: false,
+  });
+
   const localNotifications = useQuery({
     queryKey: ['local-notifications'],
     queryFn: getNotifications,
@@ -126,9 +135,10 @@ export default function HomeScreen() {
       if (user?.id) {
         void bridgeNotifications.refetch();
         void mediamackNotifications.refetch();
+        void unreadMessages.refetch();
       }
       return () => setScreenFocused(false);
-    }, [user?.id, bridgeNotifications.refetch, mediamackNotifications.refetch, localNotifications.refetch]),
+    }, [user?.id, bridgeNotifications.refetch, mediamackNotifications.refetch, unreadMessages.refetch, localNotifications.refetch]),
   );
 
   useFocusEffect(
@@ -226,6 +236,29 @@ export default function HomeScreen() {
                   </Pressable>
                   <View style={styles.bellWrap}>
                     <Pressable
+                      onPress={() =>
+                        router.push(user ? '/messages' : '/login?next=/messages')
+                      }
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        unreadMessages.data
+                          ? `Messages, ${unreadMessages.data} unread`
+                          : 'Messages'
+                      }
+                    >
+                      <Ionicons name="chatbubble-ellipses-outline" size={22} color={theme.text} />
+                    </Pressable>
+                    {(unreadMessages.data ?? 0) > 0 ? (
+                      <View style={[styles.badge, { backgroundColor: theme.primary }]}>
+                        <Text style={styles.badgeText}>
+                          {unreadMessages.data! > 99 ? '99+' : String(unreadMessages.data)}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  <View style={styles.bellWrap}>
+                    <Pressable
                       onPress={() => router.push('/notifications')}
                       hitSlop={8}
                       accessibilityRole="button"
@@ -242,6 +275,27 @@ export default function HomeScreen() {
                 </>
               }
             />
+
+            <Pressable
+              style={styles.messageShortcut}
+              onPress={() => router.push(user ? '/messages' : '/login?next=/messages')}
+              accessibilityRole="button"
+              accessibilityLabel="View all messages"
+            >
+              <View style={styles.messageShortcutIcon}>
+                <Ionicons name="chatbubbles-outline" size={20} color={theme.primary} />
+              </View>
+              <View style={styles.messageShortcutCopy}>
+                <Text style={styles.messageShortcutTitle}>Your messages</Text>
+                <Text style={styles.messageShortcutSubtitle}>
+                  {(unreadMessages.data ?? 0) > 0
+                    ? `${unreadMessages.data} unread ${unreadMessages.data === 1 ? 'message' : 'messages'}`
+                    : 'Open your conversations'}
+                </Text>
+              </View>
+              <Text style={styles.messageShortcutAction}>View all</Text>
+              <Ionicons name="chevron-forward" size={16} color={theme.textMuted} />
+            </Pressable>
 
             <View style={styles.hero}>
               <View style={styles.heroCopy}>
@@ -638,6 +692,29 @@ function makeStyles(theme: ReturnType<typeof useAppTheme>) {
     safe: { flex: 1, backgroundColor: theme.background },
     content: { paddingHorizontal: spacing.md, paddingBottom: spacing.xl },
     bellWrap: { position: 'relative', padding: spacing.xs },
+    messageShortcut: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      backgroundColor: theme.surface,
+      borderWidth: 1,
+      borderColor: theme.border,
+      borderRadius: radius.md,
+      padding: spacing.sm,
+      marginBottom: spacing.md,
+    },
+    messageShortcutIcon: {
+      width: 36,
+      height: 36,
+      borderRadius: radius.md,
+      backgroundColor: theme.surfaceAlt,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    messageShortcutCopy: { flex: 1 },
+    messageShortcutTitle: { color: theme.text, fontSize: 13, fontWeight: '800' },
+    messageShortcutSubtitle: { color: theme.textMuted, fontSize: 11, marginTop: 2 },
+    messageShortcutAction: { color: theme.primary, fontSize: 12, fontWeight: '800' },
     badge: {
       position: 'absolute',
       top: -2,

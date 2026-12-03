@@ -317,6 +317,26 @@ export async function getBridgeThreads({
   };
 }
 
+/** Counts unread messages across the signed-in member's conversations. */
+export async function getBridgeUnreadMessageCount(signal?: AbortSignal): Promise<number> {
+  if (!(await ensureBridgeToken())) {
+    throw new Error('Connect your Gistwheel account to load messages.');
+  }
+
+  const maxPages = 20;
+  let unreadCount = 0;
+  for (let page = 1; page <= maxPages; page += 1) {
+    const result = await getBridgeThreads({ page, perPage: 50, signal });
+    unreadCount += result.threads.reduce(
+      (total, thread) => total + Math.max(0, Number(thread.unreadCount ?? 0) || 0),
+      0,
+    );
+    if (!result.hasMore) return unreadCount;
+  }
+
+  throw new Error('Unread message count could not be calculated because the inbox exceeded its page limit.');
+}
+
 /** Reads the unified activity inbox from BuddyNext, Jetonomy and MVS. */
 export async function getBridgeNotifications({
   filter = 'all',

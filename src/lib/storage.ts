@@ -24,6 +24,7 @@ export interface StoredNotification {
   url?: string;
   receivedAt: string;
   read: boolean;
+  source?: 'buddynext' | 'jetonomy' | 'mvs' | 'mediamack' | 'device';
 }
 
 export interface AppSettings {
@@ -181,11 +182,15 @@ export async function storeNotification(item: StoredNotification): Promise<void>
   );
 }
 
-export async function markNotificationsRead(): Promise<void> {
+export async function markNotificationsRead(ids?: string[]): Promise<void> {
   const current = await getNotifications();
   mmkv.set(
     STORAGE_KEYS.notifications,
-    JSON.stringify(current.map((item) => ({ ...item, read: true }))),
+    JSON.stringify(
+      current.map((item) =>
+        !ids || ids.includes(item.id) ? { ...item, read: true } : item,
+      ),
+    ),
   );
 }
 
