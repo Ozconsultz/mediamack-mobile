@@ -92,6 +92,7 @@ export default function ProfileScreen() {
         <Card>
           <Row icon="options-outline" label="Settings" onPress={() => router.push('/settings')} />
           <Row icon="cloud-download-outline" label="Check for updates" onPress={checkUpdates} />
+          <Row icon="information-circle-outline" label="About Mediamack" onPress={() => router.push('/about')} />
           <Row icon="globe-outline" label="Open website" onPress={() => router.push('/(tabs)/site')} />
         </Card>
 
